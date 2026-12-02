@@ -59,6 +59,7 @@ def compile_forward_kinematics(
     site_ids: Sequence[int],
     point_bodies: Sequence[int] = (),
     point_positions: Sequence[np.ndarray] = (),
+    point_radii: Sequence[float] = (),
 ) -> Callable[[jax.Array], Tuple[jax.Array, jax.Array, jax.Array]]:
     """Compile a MuJoCo kinematic tree into a pure JAX forward kinematics function.
 
@@ -70,6 +71,8 @@ def compile_forward_kinematics(
         site_ids: Ids of the sites to compute poses for.
         point_bodies: Body ids of additional points to compute positions for.
         point_positions: Position of each additional point in its body frame.
+        point_radii: Radius of a sphere around each additional point, zero if not given. A point
+            with a radius is returned as the lowest point of its sphere, the one that touches the floor.
 
     Returns:
         A function mapping qpos to site positions (S, 3), site rotation matrices (S, 3, 3), and
@@ -99,6 +102,8 @@ def compile_forward_kinematics(
     site_pos = [np.array(model.site_pos[s]) for s in site_ids]
     site_rot = [_quat_to_mat_np(model.site_quat[s]) for s in site_ids]
     points = [(int(b), np.array(p)) for b, p in zip(point_bodies, point_positions)]
+    drop = np.zeros((len(points), 3))
+    drop[:, 2] = list(point_radii) or 0.0
     eye = np.eye(3)
 
     def forward_kinematics(qpos: jax.Array) -> Tuple[jax.Array, jax.Array, jax.Array]:
@@ -124,7 +129,7 @@ def compile_forward_kinematics(
         out_pos = jnp.stack([xpos[b] + xmat[b] @ p for b, p in zip(site_bodies, site_pos)])
         out_rot = jnp.stack([xmat[b] @ r for b, r in zip(site_bodies, site_rot)])
         if points:
-            out_points = jnp.stack([xpos[b] + xmat[b] @ p for b, p in points])
+            out_points = jnp.stack([xpos[b] + xmat[b] @ p for b, p in points]) - jnp.asarray(drop, qpos.dtype)
         else:
             out_points = jnp.zeros((0, 3), qpos.dtype)
         return out_pos, out_rot, out_points
@@ -137,6 +142,7 @@ def compile_mjx_forward_kinematics(
     site_ids: Sequence[int],
     point_bodies: Sequence[int] = (),
     point_positions: Sequence[np.ndarray] = (),
+    point_radii: Sequence[float] = (),
 ) -> Callable[[jax.Array], Tuple[jax.Array, jax.Array, jax.Array]]:
     """Create a forward kinematics function based on mjx.kinematics.
 
@@ -148,6 +154,8 @@ def compile_mjx_forward_kinematics(
         site_ids: Ids of the sites to compute poses for.
         point_bodies: Body ids of additional points to compute positions for.
         point_positions: Position of each additional point in its body frame.
+        point_radii: Radius of a sphere around each additional point, zero if not given. A point
+            with a radius is returned as the lowest point of its sphere, the one that touches the floor.
 
     Returns:
         A function mapping qpos to site positions (S, 3), site rotation matrices (S, 3, 3), and
@@ -165,10 +173,12 @@ def compile_mjx_forward_kinematics(
     sites = jnp.asarray(site_ids, dtype=jnp.int32)
     bodies = jnp.asarray(point_bodies, dtype=jnp.int32)
     local = jnp.asarray(np.array(point_positions).reshape(-1, 3))
+    drop = np.zeros((len(point_bodies), 3))
+    drop[:, 2] = list(point_radii) or 0.0
 
     def forward_kinematics(qpos: jax.Array) -> Tuple[jax.Array, jax.Array, jax.Array]:
         data = mjx.kinematics(mjx_model, mjx_data.replace(qpos=qpos))
-        points = data.xpos[bodies] + jnp.einsum("nij,nj->ni", data.xmat[bodies], local)
+        points = data.xpos[bodies] + jnp.einsum("nij,nj->ni", data.xmat[bodies], local) - jnp.asarray(drop, qpos.dtype)
         return data.site_xpos[sites], data.site_xmat[sites], points
 
     return forward_kinematics

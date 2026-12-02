@@ -7,8 +7,8 @@ import pytest
 
 from loco_mujoco.retargeting import (Calibration, body_contact_points, compile_forward_kinematics,
                                      compile_mjx_forward_kinematics, detect_contacts, global_transforms,
-                                     hold_contacts, load_bvh, make_solver, pad_clips, retract, site_targets,
-                                     soften_contacts)
+                                     hold_contacts, load_bvh, make_smoother, make_solver, pad_clips, retract,
+                                     site_targets, smooth, smoothing_kernel, soften_contacts, sole_contact_points)
 from loco_mujoco.retargeting.solver import SolverConfig, rotation_error, soft_min
 from loco_mujoco.retargeting.soma import WORLD_FROM_BVH, _rotation_between, limb_dof_damping, limit_dofs
 
@@ -102,6 +102,17 @@ def test_mjx_and_slim_forward_kinematics_agree(model):
     q = jnp.asarray(_random_qpos(model, np.random.default_rng(3)), jnp.float32)
     for a, b in zip(slim(q), full(q)):
         np.testing.assert_allclose(a, b, atol=1e-5)
+
+
+def test_forward_kinematics_gives_the_lowest_point_of_spheres(model):
+    site_ids = _site_ids(model)
+    lower = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "lower")
+    points, radii = [np.array([0.01, 0.02, 0.03]), np.zeros(3)], [0.04, 0.0]
+    q = jnp.asarray(_random_qpos(model, np.random.default_rng(1)), jnp.float32)
+    centers = compile_forward_kinematics(model, site_ids, [lower, lower], points)(q)[2]
+    for compile_kinematics in (compile_forward_kinematics, compile_mjx_forward_kinematics):
+        lowest = compile_kinematics(model, site_ids, [lower, lower], points, radii)(q)[2]
+        np.testing.assert_allclose(lowest, centers - np.array([[0.0, 0.0, 0.04], [0.0, 0.0, 0.0]]), atol=1e-5)
 
 
 def test_mjx_forward_kinematics_keeps_model_collisions(model):
@@ -268,6 +279,87 @@ def test_body_contact_points_lie_on_the_surface_and_include_fingers():
     assert {bodies[i] for i in groups[1]} == {2}
 
 
+FOOT_XML = """
+<mujoco><worldbody>
+  <geom name="floor" type="plane" size="1 1 1"/>
+  <body name="foot" pos="0 0 0.5"><freejoint/>
+    <geom type="box" size="0.1 0.05 0.02" contype="0" conaffinity="0"/>
+    {sole}
+    <site name="left_foot_mimic"/>
+    <body name="toes" pos="0.13 0 -0.03"><joint name="toes" axis="0 1 0"/>
+      <geom type="capsule" size="0.015" fromto="0 -0.04 0 0.03 0.04 0" group="3"/>
+    </body>
+  </body>
+  <body name="hand" pos="0.5 0 0.5"><geom type="box" size="0.03 0.02 0.01"/><site name="left_hand_mimic"/></body>
+</worldbody></mujoco>"""
+
+
+def _tilted_feet(model, rng, count=20, max_tilt=60.0):
+    """Poses with the foot tilted up to max_tilt degrees, with the exact height of the foot."""
+    data = mujoco.MjData(model)
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    geoms = [g for g in range(model.ngeom) if model.geom_bodyid[g] in (1, 2) and model.geom_contype[g]]
+    for _ in range(count):
+        axis = rng.normal(size=3)
+        axis[2] = 0.0
+        angle = np.radians(rng.uniform(0.0, max_tilt))
+        data.qpos[:] = model.qpos0
+        data.qpos[3:7] = np.concatenate([[np.cos(angle / 2)], np.sin(angle / 2) * axis / np.linalg.norm(axis)])
+        mujoco.mj_forward(model, data)
+        yield data.qpos.copy(), min(mujoco.mj_geomDistance(model, data, floor, g, 10.0, None) for g in geoms)
+
+
+def test_sole_contact_points_are_the_lower_corners_of_a_box():
+    model = mujoco.MjModel.from_xml_string(FOOT_XML.format(
+        sole='<geom type="box" size="0.12 0.06 0.02" pos="0 0 -0.03" group="3"/>'))
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    sites = ["left_foot_mimic", "left_hand_mimic"]
+    visible = body_contact_points(model, data, sites)
+    bodies, points, radii, groups = sole_contact_points(model, data, sites, ["left_foot_mimic"])
+
+    assert min(p[2] for p in visible[1][:len(visible[2][0])]) == pytest.approx(-0.02)
+    corners = [points[i] for i in groups[0] if radii[i] == 0.0]
+    np.testing.assert_allclose(np.abs(corners), np.tile([0.12, 0.06, 0.05], (4, 1)), atol=1e-6)
+    assert all(p[2] < 0 for p in corners)
+    # the toes are held rigid on the foot, and the hand keeps the points of body_contact_points
+    assert groups[0] == list(range(6)) and bodies[:6] == [1] * 6 and sorted(radii[:6]) == [0.0] * 4 + [0.015] * 2
+    hand = body_contact_points(model, data, ["left_hand_mimic"])
+    np.testing.assert_allclose([points[i] for i in groups[1]], hand[1], atol=1e-12)
+    assert [bodies[i] for i in groups[1]] == hand[0] and [radii[i] for i in groups[1]] == [0.0] * len(hand[1])
+
+
+def test_sole_contact_points_give_the_height_of_rounded_feet_exactly():
+    model = mujoco.MjModel.from_xml_string(FOOT_XML.format(sole="""
+    <geom type="capsule" size="0.02" fromto="-0.08 -0.02 -0.03 0.1 -0.03 -0.03" group="3"/>
+    <geom type="capsule" size="0.02" fromto="-0.08 0.02 -0.03 0.1 0.03 -0.03" group="3"/>
+    <geom type="ellipsoid" size="0.08 0.03 0.03" pos="0 0 -0.01" group="3"/>"""))
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    bodies, points, radii, groups = sole_contact_points(model, data, ["left_foot_mimic"], ["left_foot_mimic"])
+    fk = jax.jit(compile_forward_kinematics(model, [0], bodies, points, radii))
+
+    # the two ends of each capsule; the ellipsoid above them never touches the floor
+    assert bodies == [1] * 6 and sorted(radii) == [0.015] * 2 + [0.02] * 4 and groups == [list(range(6))]
+    for qpos, height in _tilted_feet(model, np.random.default_rng(0)):
+        assert float(fk(jnp.asarray(qpos, jnp.float32))[2][:, 2].min()) == pytest.approx(height, abs=2e-6)
+
+
+def test_sole_contact_points_follow_other_shapes_within_the_tolerance():
+    model = mujoco.MjModel.from_xml_string(FOOT_XML.format(
+        sole='<geom type="ellipsoid" size="0.1 0.05 0.03" pos="0 0 -0.02" group="3"/>'))
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    coarse = sole_contact_points(model, data, ["left_foot_mimic"], ["left_foot_mimic"], tolerance=2e-3)
+    bodies, points, radii, _ = sole_contact_points(model, data, ["left_foot_mimic"], ["left_foot_mimic"])
+    fk = jax.jit(compile_forward_kinematics(model, [0], bodies, points, radii))
+
+    assert len(coarse[1]) < len(points)
+    for qpos, height in _tilted_feet(model, np.random.default_rng(0)):
+        miss = float(fk(jnp.asarray(qpos, jnp.float32))[2][:, 2].min()) - height
+        assert -2e-6 < miss < 5e-4
+
+
 def test_detect_contacts_needs_low_and_slow():
     frames = 30
     height = np.full(frames, 0.05)
@@ -393,3 +485,160 @@ def test_pad_clips_repeats_last_frame():
     assert padded.shape == (2, 3, 1)
     np.testing.assert_array_equal(padded[1, :, 0], [3.0, 3.0, 3.0])
     np.testing.assert_array_equal(padded[0, :, 0], [1.0, 2.0, 2.0])
+
+
+def _rms_jerk(signal):
+    return float(np.sqrt(np.mean(np.diff(np.asarray(signal, np.float64), n=3, axis=0) ** 2)))
+
+
+def test_smoothing_kernel_halves_the_cutoff_and_keeps_slow_motion():
+    kernel = smoothing_kernel(40.0, 6.0)
+    offsets = np.arange(len(kernel)) - (len(kernel) - 1) // 2
+
+    def gain(frequency):
+        return float(kernel @ np.cos(2 * np.pi * frequency / 40.0 * offsets))
+
+    np.testing.assert_allclose(kernel, kernel[::-1], atol=1e-12)
+    assert kernel.sum() == pytest.approx(1.0)
+    assert gain(6.0) == pytest.approx(0.5, abs=1e-6)
+    assert gain(1.0) > 0.9999 and gain(3.0) > 0.98 and gain(15.0) < 0.02
+
+
+def test_smoothing_kernel_rejects_a_cutoff_above_half_the_frame_rate():
+    with pytest.raises(ValueError):
+        smoothing_kernel(40.0, 20.0)
+
+
+def test_smooth_keeps_constant_velocity_and_ignores_padding():
+    kernel = smoothing_kernel(40.0, 6.0)
+    line = np.linspace(0.0, 1.0, 30)[:, None] * np.array([[1.0, -2.0]])
+    np.testing.assert_allclose(smooth(jnp.asarray(line), kernel), line, atol=1e-5)
+
+    noisy = line + np.random.default_rng(0).normal(scale=0.01, size=line.shape)
+    whole = np.asarray(smooth(jnp.asarray(noisy), kernel))
+    padded = np.asarray(smooth(jnp.asarray(pad_clips((noisy,), 50)[0]), kernel, 30))
+    assert _rms_jerk(whole) < 0.2 * _rms_jerk(noisy)
+    np.testing.assert_allclose(whole[[0, -1]], noisy[[0, -1]], atol=1e-6)
+    np.testing.assert_allclose(padded[:30], whole, atol=1e-6)
+    np.testing.assert_allclose(padded[30:], np.tile(whole[-1], (20, 1)), atol=1e-6)
+
+
+def test_smoother_removes_noise_within_the_joint_limits(model):
+    rng = np.random.default_rng(0)
+    frames = 80
+    time = np.arange(frames) / 40.0
+    clean = np.zeros((frames, model.nq))
+    clean[:, 0] = 0.5 * time
+    clean[:, 2] = 1.0
+    clean[:, 3], clean[:, 6] = np.cos(0.3 * time), np.sin(0.3 * time)
+    clean[:, 7] = 0.5 * np.sin(2 * np.pi * time)
+    clean[:, 9] = np.clip(0.3 * np.sin(2 * np.pi * time), -0.1, 0.1)
+    noisy = clean + rng.normal(scale=2e-3, size=clean.shape)
+    noisy[:, 9] = np.clip(noisy[:, 9], -0.1, 0.1)
+    noisy[40:, 3:7] *= -1.0
+
+    lower, upper = np.array([-2.0, -2.0, -0.1]), np.array([2.0, 2.0, 0.1])
+    smoother = make_smoother(compile_forward_kinematics(model, _site_ids(model)), lower, upper, 40.0)
+    out = np.asarray(smoother(jnp.asarray(noisy[None], jnp.float32)))[0]
+
+    assert _rms_jerk(out[:, 7:9]) < 0.2 * _rms_jerk(noisy[:, 7:9])
+    assert _rms_jerk(out[:, :3]) < 0.2 * _rms_jerk(noisy[:, :3])
+    np.testing.assert_allclose(np.linalg.norm(out[:, 3:7], axis=1), 1.0, atol=1e-6)
+    # the sign flip of the quaternion is not a rotation and must not be smoothed over
+    np.testing.assert_allclose(np.abs(np.sum(out[:, 3:7] * clean[:, 3:7], axis=1)), 1.0, atol=1e-4)
+    assert (out[:, 7:] >= lower - 1e-6).all() and (out[:, 7:] <= upper + 1e-6).all()
+    assert np.abs(out[:, 7:9] - clean[:, 7:9]).max() < 4e-3
+
+
+def test_smoother_puts_contacts_on_the_floor_and_nothing_below():
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body name="root" pos="0 0 0.5"><freejoint/><geom size="0.1"/><site name="root"/>
+      <body name="foot" pos="0 0 -0.5"><joint type="slide" axis="0 0 1"/><geom size="0.01"/></body>
+      <body name="other" pos="0.3 0 -0.5"><joint type="slide" axis="0 0 1"/><geom size="0.01"/></body>
+    </body></worldbody></mujoco>""")
+    fk = compile_forward_kinematics(model, [0], [2, 3], [np.zeros(3), np.zeros(3)])
+    rng = np.random.default_rng(0)
+    frames = 60
+    qpos = np.zeros((frames, model.nq))
+    qpos[:, 2] = 0.5 + 0.02 * np.sin(np.arange(frames) / 5.0)
+    qpos[:, 3] = 1.0
+    contact = np.zeros((frames, 1), bool)
+    contact[15:40] = True
+    foot = np.where(contact[:, 0], 0.0, 0.05) + rng.normal(scale=2e-3, size=frames)
+    other = 0.03 + rng.normal(scale=2e-3, size=frames)
+    other[45:50] = -0.004
+    qpos[:, 7], qpos[:, 8] = foot - qpos[:, 2] + 0.5, other - qpos[:, 2] + 0.5
+
+    limits = -0.2 * np.ones(2), 0.2 * np.ones(2)
+    smoother = make_smoother(fk, *limits, 40.0, contact_groups=[[0]])
+    filtered = np.asarray(make_smoother(fk, *limits, 40.0)(jnp.asarray(qpos[None], jnp.float32)))[0]
+    loose = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32)))[0]
+    held = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32), jnp.asarray(contact[None])))[0]
+
+    def height(q):
+        return np.asarray(jax.vmap(fk)(jnp.asarray(q))[2])[..., 2]
+
+    assert height(filtered).min() < -5e-4 and np.abs(height(loose)[15:40, 0]).max() > 5e-4
+    assert height(loose).min() > -1e-6 and height(held).min() > -1e-6
+    # the correction is smoothed, so the foot is on the floor except where its contact starts and ends
+    np.testing.assert_allclose(height(held)[22:33, 0], 0.0, atol=5e-4)
+    assert height(held)[15:40, 0].mean() < 0.3 * height(loose)[15:40, 0].mean()
+    # without a contact the frames before it stay as they were, and the root is lifted for the other body
+    np.testing.assert_allclose(loose[:10], filtered[:10], atol=1e-4)
+    assert (loose[45:50, 2] > filtered[45:50, 2] + 1e-3).all()
+    # the correction fades out around the contact
+    np.testing.assert_allclose(held[:3], loose[:3], atol=1e-4)
+    assert _rms_jerk(held[:, 2]) < 2.0 * _rms_jerk(loose[:, 2])
+
+
+def test_smoother_moves_the_root_where_the_joints_cannot_reach_the_floor():
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body name="root" pos="0 0 0.5"><freejoint/><geom size="0.1"/><site name="root"/>
+      <body name="foot" pos="0 0 -0.5"><joint type="slide" axis="0 0 1" range="-0.001 0.001"/><geom size="0.01"/></body>
+    </body></worldbody></mujoco>""")
+    fk = compile_forward_kinematics(model, [0], [2], [np.zeros(3)])
+    frames = 40
+    qpos = np.zeros((frames, model.nq))
+    qpos[:, 2], qpos[:, 3] = 0.502, 1.0
+    limits = np.array([-1e-3]), np.array([1e-3])
+    smoother = make_smoother(fk, *limits, 40.0, contact_groups=[[0]])
+    out = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32), jnp.ones((1, frames, 1), bool)))[0]
+
+    # the foot floats 2 mm above the floor and its joint has 1 mm of range, of which it uses little
+    height = np.asarray(jax.vmap(fk)(jnp.asarray(out))[2])[..., 2]
+    assert height.min() > -1e-6
+    np.testing.assert_allclose(height, 0.0, atol=3e-4)
+    assert (out[:, 2] < 0.5005).all() and (np.abs(out[:, 7]) < 2e-4).all()
+
+    # a contact that is far above the floor was out of reach for the solver and is not pulled down
+    qpos[:, 2] = 0.58
+    far = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32), jnp.ones((1, frames, 1), bool)))[0]
+    np.testing.assert_allclose(far, qpos, atol=1e-6)
+
+
+def test_smoother_holds_a_body_in_contact_where_the_solver_had_it():
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body name="root" pos="0 0 0.5"><freejoint/><geom size="0.1"/><site name="root"/>
+      <body name="foot" pos="0 0 -0.5"><joint type="slide" axis="1 0 0"/><geom size="0.01"/></body>
+    </body></worldbody></mujoco>""")
+    fk = compile_forward_kinematics(model, [0], [2], [np.zeros(3)])
+    frames = 60
+    qpos = np.zeros((frames, model.nq))
+    qpos[:, 2], qpos[:, 3] = 0.5, 1.0
+    # the foot drifts by 2 cm while it is in contact
+    qpos[:, 7] = 0.1 + 0.02 * np.sin(np.arange(frames) / 6.0)
+    contact = np.zeros((1, frames, 1), bool)
+    contact[0, 15:45] = True
+    limits = -0.5 * np.ones(1), 0.5 * np.ones(1)
+    smoother = make_smoother(fk, *limits, 40.0, contact_groups=[[0]])
+    loose = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32)))[0]
+    held = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32), jnp.asarray(contact)))[0]
+
+    def place(q):
+        return np.asarray(jax.vmap(fk)(jnp.asarray(q))[2])[:, 0, 0]
+
+    assert np.ptp(place(loose)[18:42]) > 1e-2
+    assert np.ptp(place(held)[18:42]) < 1e-3
+    np.testing.assert_allclose(place(held)[18:42], place(qpos)[15:45].mean(), atol=1e-3)
+    np.testing.assert_allclose(held[:3], loose[:3], atol=1e-4)
+
