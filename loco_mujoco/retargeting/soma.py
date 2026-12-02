@@ -257,6 +257,105 @@ def body_contact_points(
     return bodies, points, groups
 
 
+def _support_spheres(model: mujoco.MjModel, geom: int, directions: np.ndarray) -> Tuple[np.ndarray, float]:
+    """Spheres of a geom that reach furthest along the given unit directions.
+
+    Returns their centers in the geom's frame, shape (D, 3), and their radius. A sphere and the
+    ends of a capsule are such spheres, every other geom gives points on its surface.
+    """
+    kind, size = model.geom_type[geom], model.geom_size[geom]
+    side = np.where(directions < 0.0, -1.0, 1.0)
+    if kind == mujoco.mjtGeom.mjGEOM_SPHERE:
+        return np.zeros_like(directions), float(size[0])
+    if kind == mujoco.mjtGeom.mjGEOM_CAPSULE:
+        return side * np.array([0.0, 0.0, size[1]]), float(size[0])
+    if kind == mujoco.mjtGeom.mjGEOM_ELLIPSOID:
+        return size ** 2 * directions / np.linalg.norm(size * directions, axis=1, keepdims=True), 0.0
+    if kind == mujoco.mjtGeom.mjGEOM_CYLINDER:
+        rim = directions[:, :2] / np.maximum(np.linalg.norm(directions[:, :2], axis=1, keepdims=True), 1e-12)
+        return np.concatenate([size[0] * rim, side[:, 2:] * size[1]], axis=1), 0.0
+    if kind == mujoco.mjtGeom.mjGEOM_BOX:
+        return side * size, 0.0
+    surface = _geom_points(model, geom)
+    return surface[(surface @ directions.T).argmax(axis=0)], 0.0
+
+
+def sole_contact_points(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    sites: Sequence[str],
+    sole_sites: Sequence[str],
+    max_tilt: float = 80.0,
+    tolerance: float = 2.5e-4,
+) -> Tuple[List[int], List[np.ndarray], List[float], List[List[int]]]:
+    """Find contact points as body_contact_points does, with the soles taken from the collision geometry.
+
+    MuJoCo collides the feet with their collision geometry. The points on the visible surface miss
+    it, so that the feet sink into the floor or stay above it. Here each sole site gets as few
+    points as give the lowest point of its foot to within the tolerance, however the foot is
+    tilted: a box its four lower corners, a sphere and each end of a capsule its center together
+    with its radius, any other geom points along its lower surface. As in body_contact_points, the
+    foot is the body of the site with its descendants, such as toes, held rigid in the pose of the
+    given data.
+
+    Args:
+        model: The MuJoCo model.
+        data: Data holding a pose with flat feet, with kinematics computed.
+        sites: Names of the sites.
+        sole_sites: Those of the sites that are feet.
+        max_tilt: Largest tilt of a foot in degrees that is covered.
+        tolerance: Largest height in meters by which the points may miss the lowest point of a foot.
+
+    Returns:
+        Body id of each point, position of each point in its body frame, radius of the sphere
+        around each point, to be given to compile_forward_kinematics, and the indices of the
+        points of each site.
+
+    """
+    down = [[0.0, 0.0, -1.0]]
+    for tilt in np.radians(np.arange(2.0, max_tilt + 1e-6, 2.0)):
+        for turn in np.radians(np.arange(0.0, 360.0, 5.0)):
+            down.append([np.sin(tilt) * np.cos(turn), np.sin(tilt) * np.sin(turn), -np.cos(tilt)])
+    down = np.array(down)
+
+    bodies, points, radii, groups = [], [], [], []
+    for site in sites:
+        first = len(points)
+        if site not in sole_sites:
+            site_bodies, site_points, _ = body_contact_points(model, data, [site])
+            bodies += site_bodies
+            points += site_points
+            radii += [0.0] * len(site_points)
+            groups.append(list(range(first, len(points))))
+            continue
+        members = [_site_body(model, site)]
+        for child in range(members[0] + 1, model.nbody):
+            if model.body_parentid[child] in members:
+                members.append(child)
+        geoms = [g for g in range(model.ngeom) if model.geom_bodyid[g] in members]
+        collision = [g for g in geoms if model.geom_contype[g] or model.geom_conaffinity[g]]
+        centers, sizes = [], []
+        for g in collision or geoms:
+            rot = data.geom_xmat[g].reshape(3, 3)
+            center, radius = _support_spheres(model, g, down @ rot)
+            centers.append(data.geom_xpos[g] + center @ rot.T)
+            sizes.append(radius)
+        centers, sizes = np.stack(centers), np.array(sizes)
+        reach = np.einsum("gdi,di->gd", centers, down) + sizes[:, None]
+        kept_centers, kept_sizes = np.zeros((0, 3)), np.zeros(0)
+        for i, lowest in enumerate(reach.argmax(axis=0)):
+            # a sphere is only added where the ones found so far miss the lowest point
+            if reach[lowest, i] - (kept_centers @ down[i] + kept_sizes).max(initial=-np.inf) > tolerance:
+                kept_centers = np.concatenate([kept_centers, centers[lowest, i][None]])
+                kept_sizes = np.append(kept_sizes, sizes[lowest])
+        foot = members[0]
+        bodies += [foot] * len(kept_centers)
+        points += list((kept_centers - data.xpos[foot]) @ data.xmat[foot].reshape(3, 3))
+        radii += kept_sizes.tolist()
+        groups.append(list(range(first, len(points))))
+    return bodies, points, radii, groups
+
+
 def contact_joints(
     skeleton: BVHSkeleton,
     sites: Sequence[str],
