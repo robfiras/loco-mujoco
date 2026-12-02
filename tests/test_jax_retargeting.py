@@ -580,10 +580,65 @@ def test_smoother_puts_contacts_on_the_floor_and_nothing_below():
 
     assert height(filtered).min() < -5e-4 and np.abs(height(loose)[15:40, 0]).max() > 5e-4
     assert height(loose).min() > -1e-6 and height(held).min() > -1e-6
-    np.testing.assert_allclose(height(held)[15:40, 0], 0.0, atol=2e-5)
-    # the foot is lifted out of the floor by its own joint, the root only for the other body
-    np.testing.assert_allclose(loose[:38, 2], filtered[:38, 2], atol=1e-5)
+    # the correction is smoothed, so the foot is on the floor except where its contact starts and ends
+    np.testing.assert_allclose(height(held)[22:33, 0], 0.0, atol=5e-4)
+    assert height(held)[15:40, 0].mean() < 0.3 * height(loose)[15:40, 0].mean()
+    # without a contact the frames before it stay as they were, and the root is lifted for the other body
+    np.testing.assert_allclose(loose[:10], filtered[:10], atol=1e-4)
     assert (loose[45:50, 2] > filtered[45:50, 2] + 1e-3).all()
-    # the correction fades out around the contact and leaves the other frames as they were
-    np.testing.assert_allclose(held[:6], loose[:6], atol=1e-6)
+    # the correction fades out around the contact
+    np.testing.assert_allclose(held[:3], loose[:3], atol=1e-4)
     assert _rms_jerk(held[:, 2]) < 2.0 * _rms_jerk(loose[:, 2])
+
+
+def test_smoother_moves_the_root_where_the_joints_cannot_reach_the_floor():
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body name="root" pos="0 0 0.5"><freejoint/><geom size="0.1"/><site name="root"/>
+      <body name="foot" pos="0 0 -0.5"><joint type="slide" axis="0 0 1" range="-0.001 0.001"/><geom size="0.01"/></body>
+    </body></worldbody></mujoco>""")
+    fk = compile_forward_kinematics(model, [0], [2], [np.zeros(3)])
+    frames = 40
+    qpos = np.zeros((frames, model.nq))
+    qpos[:, 2], qpos[:, 3] = 0.502, 1.0
+    limits = np.array([-1e-3]), np.array([1e-3])
+    smoother = make_smoother(fk, *limits, 40.0, contact_groups=[[0]])
+    out = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32), jnp.ones((1, frames, 1), bool)))[0]
+
+    # the foot floats 2 mm above the floor and its joint has 1 mm of range, of which it uses little
+    height = np.asarray(jax.vmap(fk)(jnp.asarray(out))[2])[..., 2]
+    assert height.min() > -1e-6
+    np.testing.assert_allclose(height, 0.0, atol=3e-4)
+    assert (out[:, 2] < 0.5005).all() and (np.abs(out[:, 7]) < 2e-4).all()
+
+    # a contact that is far above the floor was out of reach for the solver and is not pulled down
+    qpos[:, 2] = 0.58
+    far = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32), jnp.ones((1, frames, 1), bool)))[0]
+    np.testing.assert_allclose(far, qpos, atol=1e-6)
+
+
+def test_smoother_holds_a_body_in_contact_where_the_solver_had_it():
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body name="root" pos="0 0 0.5"><freejoint/><geom size="0.1"/><site name="root"/>
+      <body name="foot" pos="0 0 -0.5"><joint type="slide" axis="1 0 0"/><geom size="0.01"/></body>
+    </body></worldbody></mujoco>""")
+    fk = compile_forward_kinematics(model, [0], [2], [np.zeros(3)])
+    frames = 60
+    qpos = np.zeros((frames, model.nq))
+    qpos[:, 2], qpos[:, 3] = 0.5, 1.0
+    # the foot drifts by 2 cm while it is in contact
+    qpos[:, 7] = 0.1 + 0.02 * np.sin(np.arange(frames) / 6.0)
+    contact = np.zeros((1, frames, 1), bool)
+    contact[0, 15:45] = True
+    limits = -0.5 * np.ones(1), 0.5 * np.ones(1)
+    smoother = make_smoother(fk, *limits, 40.0, contact_groups=[[0]])
+    loose = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32)))[0]
+    held = np.asarray(smoother(jnp.asarray(qpos[None], jnp.float32), jnp.asarray(contact)))[0]
+
+    def place(q):
+        return np.asarray(jax.vmap(fk)(jnp.asarray(q))[2])[:, 0, 0]
+
+    assert np.ptp(place(loose)[18:42]) > 1e-2
+    assert np.ptp(place(held)[18:42]) < 1e-3
+    np.testing.assert_allclose(place(held)[18:42], place(qpos)[15:45].mean(), atol=1e-3)
+    np.testing.assert_allclose(held[:3], loose[:3], atol=1e-4)
+
