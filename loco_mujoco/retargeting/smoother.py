@@ -79,7 +79,7 @@ def make_smoother(
     joint_lower: np.ndarray,
     joint_upper: np.ndarray,
     fps: float,
-    cutoff: float = 6.0,
+    cutoff: float = 5.0,
     contact_groups: Sequence[Sequence[int]] = (),
     blend: int = 8,
     lift_frames: int = 2,
@@ -90,9 +90,11 @@ def make_smoother(
     The solver follows its targets frame by frame, so it passes on their noise and adds its own
     where contacts switch. Smoothing its result removes both, at less tracking error than
     smoothing the targets. Smoothing joint angles moves the feet by a few millimeters, so
-    afterwards the joints put each body in contact back onto the floor, with a correction that
-    fades out around the contact like the one of hold_contacts, and lift every other body that is
-    below the floor out of it. The root is lifted for whatever is left below the floor.
+    afterwards each body in contact is put back onto the floor and to where the solver had it
+    during the contact, with a correction that fades out around the contact like the one of
+    hold_contacts, and every other body that is below the floor is lifted out of it. The joints
+    and the root share this correction, and it is smoothed as well. The root is then lifted for
+    whatever is left below the floor.
 
     Args:
         forward_kinematics: Function from compile_forward_kinematics, with the contact points.
@@ -106,8 +108,7 @@ def make_smoother(
         blend: Frames before and after each contact over which its height correction fades.
         lift_frames: Frames before and after a frame with a point below the floor over which a
             lift builds up, so that it does not jolt the robot.
-        damping: Damping of the joint update that moves the bodies. Where a limb is too
-            stretched to move its body up or down, this leaves the lift to the root.
+        damping: Damping of the update of root and joints that moves the bodies.
 
     Returns:
         A jitted function mapping configurations (B, T, nq) and, optionally, the contact state of
@@ -117,7 +118,11 @@ def make_smoother(
 
     """
     kernel = smoothing_kernel(fps, cutoff)
+    fine = smoothing_kernel(fps, min(2.0 * cutoff, 0.45 * fps))
     lower, upper = jnp.asarray(joint_lower), jnp.asarray(joint_upper)
+    # how readily the root and each joint move a body: the root less than a joint, so that it
+    # stays smooth, and a joint with a small range, such as a slide of a few millimeters, less still
+    reach = jnp.concatenate([jnp.full(6, 0.1, lower.dtype), jnp.minimum(upper - lower, 1.0)])
     groups = [(g, np.asarray(group, int)) for g, group in enumerate(contact_groups) if len(group)]
 
     def filter_clip(qpos, length):
@@ -129,40 +134,65 @@ def make_smoother(
         # the smoother overshoots slightly where a joint leaves its limit
         return jnp.concatenate([qpos[:, :3], quat, jnp.clip(qpos[:, 7:], lower, upper)], axis=1)
 
-    def move_bodies(qpos, move):
-        # only the joints move the bodies, so the root stays as smooth as it is; all points of a
-        # body are asked to move straight up or down, which keeps its place and its tilt
-        jac = jax.jacfwd(lambda joints: forward_kinematics(qpos.at[7:].set(joints))[2])(qpos[7:])
+    def body_moves(qpos, move):
+        # all points of a body are asked to move by the same amount, which keeps its tilt
+        points = forward_kinematics(qpos)[2]
+        jac = jax.jacfwd(lambda joints: forward_kinematics(qpos.at[7:].set(joints))[2])(qpos[7:]) * reach[6:]
+        # the root moves and turns as well: a straight leg cannot move its foot up or down
+        turn = jax.vmap(lambda arm: jnp.cross(jnp.eye(3, dtype=qpos.dtype), arm).T)(points - qpos[:3])
+        root = jnp.concatenate([jnp.broadcast_to(jnp.eye(3, dtype=qpos.dtype), turn.shape), turn], axis=2)
+        jac = jnp.concatenate([root * reach[:6], jac], axis=2)
         wanted = jnp.zeros(jac.shape[:2], qpos.dtype)
         active = jnp.zeros(jac.shape[0], qpos.dtype)
-        for g, points in groups:
-            wanted = wanted.at[points, 2].set(move[g])
-            active = active.at[points].set((move[g] != 0.0).astype(qpos.dtype))
+        for g, group in groups:
+            wanted = wanted.at[group].set(move[g])
+            active = active.at[group].set(jnp.any(move[g] != 0.0).astype(qpos.dtype))
         jac = (jac * active[:, None, None]).reshape(-1, jac.shape[-1])
         hessian = jac.T @ jac + damping * jnp.eye(jac.shape[-1], dtype=qpos.dtype)
-        delta = jax.scipy.linalg.cho_solve(jax.scipy.linalg.cho_factor(hessian), jac.T @ wanted.ravel())
-        return qpos.at[7:].set(jnp.clip(qpos[7:] + delta, lower, upper))
+        return reach * jax.scipy.linalg.cho_solve(jax.scipy.linalg.cho_factor(hessian), jac.T @ wanted.ravel())
 
-    def settle_clip(qpos, contact):
-        height = jax.vmap(forward_kinematics)(qpos)[2][..., 2]
-        move = jnp.zeros(contact.shape, qpos.dtype)
+    def settle_clip(qpos, contact, length, solved):
+        now = jax.vmap(forward_kinematics)(qpos)[2]
+        solved = jax.vmap(forward_kinematics)(solved)[2]
+        frames = qpos.shape[0]
+        move = jnp.zeros(contact.shape + (3,), qpos.dtype)
         for g, points in groups:
-            lowest = height[:, points].min(axis=1)
-            nearest, fade = _nearest_contact(contact[:, g], blend)
-            onto_floor = -fade * lowest[nearest]
+            lowest = now[:, points, 2].min(axis=1)
+            touching = contact[:, g]
+            nearest, fade = _nearest_contact(touching, blend)
+            # a contact that the solver left well above the floor is out of reach and stays where it is
+            near = jnp.clip(2.0 - lowest[nearest] / 0.03, 0.0, 1.0)
+            onto_floor = -fade * near * lowest[nearest]
             # outside of contacts a body below the floor is only lifted out of it
             out_of_floor = _envelope(jax.nn.relu(-(lowest + onto_floor)), lift_frames)
-            move = move.at[:, g].set(onto_floor + out_of_floor)
+            move = move.at[:, g, 2].set(onto_floor + out_of_floor)
+            # and back to where the solver had it during the contact, on average, so that it does not slide
+            starts = touching & ~jnp.concatenate([jnp.zeros(1, bool), touching[:-1]])
+            segment = jnp.cumsum(starts)
+            weight = touching.astype(qpos.dtype)[:, None]
+            total = jax.ops.segment_sum(weight * solved[:, points, :2].mean(axis=1), segment, frames + 1)
+            count = jax.ops.segment_sum(weight, segment, frames + 1)
+            offset = weight * ((total / jnp.maximum(count, 1.0))[segment] - now[:, points, :2].mean(axis=1))
+            move = move.at[:, g, :2].set((fade * near)[:, None] * offset[nearest])
         # a few frames at a time: the Jacobians of a whole clip at once take a lot of memory
-        return jax.lax.map(lambda frame: move_bodies(*frame), (qpos, move), batch_size=32)
+        change = jax.lax.map(lambda frame: body_moves(*frame), (qpos, move), batch_size=32)
+        # smoothed, so that the correction brings no jerk back: the root like the clip, the joints less
+        change = jnp.concatenate([smooth(change[:, :6], kernel, length), smooth(change[:, 6:], fine, length)], axis=1)
+        half, real, imag = 0.5 * change[:, 3:6], qpos[:, 3:4], qpos[:, 4:7]
+        quat = jnp.concatenate([real - jnp.sum(half * imag, axis=1, keepdims=True),
+                                imag + real * half + jnp.cross(half, imag)], axis=1)
+        quat = quat / jnp.linalg.norm(quat, axis=1, keepdims=True)
+        joints = jnp.clip(qpos[:, 7:] + change[:, 6:], lower, upper)
+        return jnp.concatenate([qpos[:, :3] + change[:, :3], quat, joints], axis=1)
 
     def lift_clip(qpos):
         depth = jax.nn.relu(-jax.vmap(forward_kinematics)(qpos)[2][..., 2].min(axis=1))
         return qpos.at[:, 2].add(_envelope(depth, lift_frames))
 
     def clip(qpos, contact, length):
+        solved = qpos
         qpos = filter_clip(qpos, length)
-        return lift_clip(settle_clip(qpos, contact)) if groups else qpos
+        return lift_clip(settle_clip(qpos, contact, length, solved)) if groups else qpos
 
     smooth_batch = jax.jit(jax.vmap(clip))
 
