@@ -84,8 +84,8 @@ class ValidationSummary(SummaryMetrics):
     Extends :class:`~loco_mujoco.core.wrappers.mjx.SummaryMetrics` (mean episode return, mean episode length and
     maximum time step) by one :class:`QuantityContainer` per distance measure. Each field of such a container is the
     scalar value of the measure for that quantity, averaged over the elements of the quantity (joints, bodies or sites)
-    and over the validation environments, or an empty array if the quantity was not requested. A measure that was not
-    requested is reported as zero for the requested quantities.
+    and over the validation environments. The value is scalar zero when the requested quantity has no elements or
+    the measure was not requested. Unrequested quantities use empty arrays.
 
     Attributes:
         euclidean_distance (QuantityContainer): Mean Euclidean distance between rollout and reference at the same
@@ -330,14 +330,23 @@ class MetricsHandler:
 
         container = jax.tree.map(lambda x: jnp.swapaxes(x, 0, 2) if x.size > 0 else x, container)
         container_traj = jax.tree.map(lambda x: jnp.swapaxes(x, 0, 2) if x.size > 0 else x, container_traj)
+        zero_quantities = self._zero_quantities()
+
+        def reduce_measure(measure):
+            def reduce_quantity(rollout, reference, zero):
+                if zero.ndim == 0 and rollout.size > 0:
+                    return jnp.mean(measure(rollout, reference))
+                return zero
+
+            return jax.tree.map(reduce_quantity, container, container_traj, zero_quantities)
 
         return ValidationSummary(
             mean_episode_return=mean_episode_return,
             mean_episode_length=mean_episode_length,
             max_timestep=max_timestep,
-            euclidean_distance=jax.tree.map(lambda x, y: jnp.mean(self._euclidean_distance(x, y)) if x.size > 0 else x, container, container_traj),
-            dynamic_time_warping=jax.tree.map(lambda x, y: jnp.mean(self._dynamic_time_warping(x, y)) if x.size > 0 else x, container, container_traj),
-            discrete_frechet_distance=jax.tree.map(lambda x, y: jnp.mean(self._discrete_frechet_distance(x, y)) if x.size > 0 else x, container, container_traj))
+            euclidean_distance=reduce_measure(self._euclidean_distance),
+            dynamic_time_warping=reduce_measure(self._dynamic_time_warping),
+            discrete_frechet_distance=reduce_measure(self._discrete_frechet_distance))
 
     def get_joint_positions(self, env_states):
         """
@@ -614,22 +623,23 @@ class MetricsHandler:
             every requested quantity and an empty array for all others.
 
         """
-
-        def _zeros_if_exists(quantity_name):
-            return jnp.array(0.0) if quantity_name in self.quantaties else jnp.empty(0)
-
-        container = QuantityContainer(qpos=_zeros_if_exists("JointPosition"),
-                                      qvel=_zeros_if_exists("JointVelocity"),
-                                      xpos=_zeros_if_exists("BodyPosition"),
-                                      xrotvec=_zeros_if_exists("BodyOrientation"),
-                                      cvel=_zeros_if_exists("BodyVelocity"),
-                                      site_xpos=_zeros_if_exists("SitePosition"),
-                                      site_xrotvec=_zeros_if_exists("SiteOrientation"),
-                                      site_xvel=_zeros_if_exists("SiteVelocity"),
-                                      site_rpos=_zeros_if_exists("RelSitePosition"),
-                                      site_rrotvec=_zeros_if_exists("RelSiteOrientation"),
-                                      site_rvel=_zeros_if_exists("RelSiteVelocity"))
-
+        container = self._zero_quantities()
         return ValidationSummary(mean_episode_return=jnp.array(0.0), mean_episode_length=jnp.array(0.0),
                                  max_timestep=jnp.array(0), euclidean_distance=container,
                                  dynamic_time_warping=container, discrete_frechet_distance=container)
+
+    def _zero_quantities(self):
+        def _zeros_if_exists(quantity_name):
+            return jnp.array(0.0) if quantity_name in self.quantaties else jnp.empty(0)
+
+        return QuantityContainer(qpos=_zeros_if_exists("JointPosition"),
+                                 qvel=_zeros_if_exists("JointVelocity"),
+                                 xpos=_zeros_if_exists("BodyPosition"),
+                                 xrotvec=_zeros_if_exists("BodyOrientation"),
+                                 cvel=_zeros_if_exists("BodyVelocity"),
+                                 site_xpos=_zeros_if_exists("SitePosition"),
+                                 site_xrotvec=_zeros_if_exists("SiteOrientation"),
+                                 site_xvel=_zeros_if_exists("SiteVelocity"),
+                                 site_rpos=_zeros_if_exists("RelSitePosition"),
+                                 site_rrotvec=_zeros_if_exists("RelSiteOrientation"),
+                                 site_rvel=_zeros_if_exists("RelSiteVelocity"))
