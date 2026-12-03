@@ -14,6 +14,8 @@ Every version below is a git tag and a
 - The on-policy training examples log the sum of the relative site position, orientation and velocity errors as
   `Metric for Sweep`; it was three times the position error. The metric is skipped, instead of raising an error,
   when one of the three quantities is not evaluated.
+- Validation returns scalar zero for requested quantities with no elements and keeps unrequested quantities empty.
+  Actual and skipped validation runs now return matching metric shapes for JAX conditionals.
 
 ## [1.2.1] - 2026-11-23
 

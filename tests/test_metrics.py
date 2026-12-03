@@ -60,7 +60,7 @@ def make_env_states(env, rollout_data=None):
     rollout_data = rollout_data.replace(site_xmat=rollout_data.site_xmat.reshape(N_STEPS, N_ENVS, -1, 3, 3))
     ones = jnp.ones((N_STEPS, N_ENVS))
     metrics = SimpleNamespace(done=ones.astype(bool), returned_episode_returns=ones,
-                              returned_episode_lengths=ones, timestep=ones)
+                              returned_episode_lengths=ones, timestep=ones.astype(int))
     traj_state = SimpleNamespace(traj_no=jnp.zeros((N_STEPS, N_ENVS), dtype=int), subtraj_step_no=jnp.array(ref_ind))
     return SimpleNamespace(data=rollout_data, metrics=metrics,
                            additional_carry=SimpleNamespace(traj_state=traj_state))
@@ -126,6 +126,42 @@ FIELD_OF_QUANTITY = dict(BodyPosition="xpos", BodyOrientation="xrotvec", BodyVel
                          RelSitePosition="site_rpos", RelSiteOrientation="site_rrotvec", RelSiteVelocity="site_rvel")
 FIELD_OF_MEASURE = dict(EuclideanDistance="euclidean_distance", DynamicTimeWarping="dynamic_time_warping",
                         DiscreteFrechetDistance="discrete_frechet_distance")
+
+
+def test_empty_joint_positions_match_skipped_validation(env, monkeypatch):
+    """An empty requested quantity still has a scalar metric in each JAX branch."""
+    handler = make_handler(env, ["JointPosition"], SUPPORTED_MEASURES)
+    empty_positions = jnp.empty((N_STEPS, N_ENVS, 0))
+    monkeypatch.setattr(handler, "get_joint_positions", lambda _: (empty_positions, empty_positions))
+    states = make_env_states(env)
+
+    summary = jax.lax.cond(True, lambda: handler(states), handler.get_zero_container)
+
+    for field in FIELD_OF_MEASURE.values():
+        result = getattr(summary, field)
+        assert result.qpos.shape == ()
+        assert result.qpos == 0
+        assert result.qvel.shape == (0,)
+
+
+@pytest.mark.parametrize("site_names", [REL_SITES[:1], REL_SITES], ids=["main_site_only", "relative_sites"])
+def test_relative_site_metrics_match_skipped_validation(env, site_names):
+    """Selecting relative positions leaves the other relative-site metrics unrequested."""
+    handler = make_handler(env, ["BodyPosition", "RelSitePosition"], SUPPORTED_MEASURES,
+                           rel_body_names=REL_BODIES, rel_site_names=site_names)
+    states = make_env_states(env)
+
+    summary = jax.lax.cond(True, lambda: handler(states), handler.get_zero_container)
+
+    for field in FIELD_OF_MEASURE.values():
+        result = getattr(summary, field)
+        assert result.site_rpos.shape == ()
+        assert result.site_rrotvec.shape == result.site_rvel.shape == (0,)
+        assert result.xpos > 0
+        if len(site_names) == 1:
+            assert result.site_rpos == 0
+        else:
+            assert result.site_rpos > 0
 
 
 @pytest.mark.parametrize("quantity", list(FIELD_OF_QUANTITY))
