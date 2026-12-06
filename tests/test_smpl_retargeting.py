@@ -315,6 +315,131 @@ def test_fit_smpl_motion_runs_end_to_end(tmp_path, monkeypatch):
     assert traj.info.frequency == 30
 
 
+@pytest.mark.parametrize("env_name", ["SkeletonTorque", "UnitreeG1"])
+def test_fit_smpl_motion_reproduces_the_calibration_pose(tmp_path, monkeypatch, env_name):
+    """A motion that holds the pose in which ``fit_smpl_shape`` calibrated the offsets must give site targets that
+    lie on the mimic sites of the robot in its T-pose. This only holds if the position offsets are applied in the
+    frame they were stored in; the mimic sites of the skeleton models and the arm sites of UnitreeG1 are not
+    aligned with the world frame in the T-pose. Positions are compared relative to the pelvis, because the two
+    functions place the body at different heights."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("smplx")
+    pytest.importorskip("joblib")
+    import logging
+    import mujoco
+    from omegaconf import OmegaConf
+    from scipy.spatial.transform import Rotation
+    from loco_mujoco.environments import LocoEnv
+    from loco_mujoco.smpl.parser import SMPLH_Parser as _RealSMPLH
+
+    monkeypatch.setattr(loco_mujoco, "get_variable", lambda *_a, **_k: None)
+    conf = retargeting.load_robot_conf_file(env_name)
+    OmegaConf.set_struct(conf, False)
+    conf.optimization_params.shape_iterations = 2
+    conf.optimization_params.motion_iterations = 1
+    conf.optimization_params.init_motion_iterations = 1
+    conf.optimization_params.torch_device = "cpu"
+
+    def _patched_smplh(*args, **kwargs):
+        kwargs.setdefault("vertex_ids", _tiny_vertex_ids())
+        kwargs.setdefault("num_betas", 16)
+        return _RealSMPLH(*args, **kwargs)
+
+    monkeypatch.setattr(retargeting, "SMPLH_Parser", _patched_smplh)
+
+    model_path = _write_synthetic_smplh(tmp_path / "SMPLH_NEUTRAL.pkl")
+    shape_path = str(tmp_path / "shape" / "out.pkl")
+    logger = logging.getLogger("test")
+    retargeting.fit_smpl_shape(env_name, conf, model_path, shape_path, logger, visualize=False)
+
+    # record the site targets of the first frame
+    targets = {}
+    init_qpos = retargeting.get_init_qpos_for_motion_retargeting
+
+    def _record_targets(env, init_mocap_pos, init_mocap_quat, robot_conf):
+        targets["pos"] = torch.as_tensor(init_mocap_pos).numpy().astype(np.float64)
+        targets["sites"] = list(env.sites_for_mimic)
+        return init_qpos(env, init_mocap_pos, init_mocap_quat, robot_conf)
+
+    monkeypatch.setattr(retargeting, "get_init_qpos_for_motion_retargeting", _record_targets)
+
+    # the pose of the SMPL-H body in fit_smpl_shape: zero pose, root turned upright and towards +x
+    n_frames = 4
+    pose_aa = np.zeros((n_frames, 72), dtype=np.float64)
+    pose_aa[:, :3] = Rotation.from_euler("xyz", [np.pi / 2, 0.0, np.pi / 2]).as_rotvec()
+    motion_data = {"pose_aa": pose_aa, "trans": np.zeros((n_frames, 3)), "fps": 30}
+    retargeting.fit_smpl_motion(env_name, conf, model_path, motion_data, shape_path, logger,
+                                skip_steps=False, visualize=False)
+
+    # the mimic sites of the robot in the pose of fit_smpl_shape
+    env = LocoEnv.registered_envs[env_name](
+        **conf.env_params, th_params=dict(name="FixedStartTrajectoryHandler", start_conf=(0, 0)),
+        print_obs_summary=False)
+    retargeting.to_t_pose(env, conf)
+    mujoco.mj_forward(env._model, env._data)
+    sites = targets["sites"]
+    site_ids = [mujoco.mj_name2id(env._model, mujoco.mjtObj.mjOBJ_SITE, s) for s in sites]
+    site_pos = env._data.site_xpos[site_ids]
+    pelvis = sites.index("pelvis_mimic")
+
+    np.testing.assert_allclose(targets["pos"] - targets["pos"][pelvis], site_pos - site_pos[pelvis], atol=2e-3)
+
+
+def test_fit_smpl_shape_symmetry_weight_keeps_the_body_symmetric(tmp_path, monkeypatch):
+    """``shape_symmetry_weight`` adds the distance between the matched left joints and the mirrored right joints
+    of the SMPL-H body to the loss of the shape fit. The shape directions of the synthetic body model are random
+    and therefore asymmetric, so the fit without the weight ends at an asymmetric body, and the fit with a large
+    weight must end at a clearly more symmetric one. The skeleton models set a weight."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("smplx")
+    joblib = pytest.importorskip("joblib")
+    import logging
+    from omegaconf import OmegaConf
+    from scipy.spatial.transform import Rotation
+    from loco_mujoco.smpl import SMPLH_BONE_ORDER_NAMES
+    from loco_mujoco.smpl.parser import SMPLH_Parser as _RealSMPLH
+
+    monkeypatch.setattr(loco_mujoco, "get_variable", lambda *_a, **_k: None)
+
+    def _patched_smplh(*args, **kwargs):
+        kwargs.setdefault("vertex_ids", _tiny_vertex_ids())
+        kwargs.setdefault("num_betas", 16)
+        return _RealSMPLH(*args, **kwargs)
+
+    monkeypatch.setattr(retargeting, "SMPLH_Parser", _patched_smplh)
+    model_path = _write_synthetic_smplh(tmp_path / "SMPLH_NEUTRAL.pkl")
+
+    pairs = [("L_Hip", "R_Hip"), ("L_Knee", "R_Knee"), ("L_Ankle", "R_Ankle")]
+    left = [SMPLH_BONE_ORDER_NAMES.index(a) for a, _ in pairs]
+    right = [SMPLH_BONE_ORDER_NAMES.index(b) for _, b in pairs]
+    pose = np.zeros((1, 52, 3))
+    pose[:, 0] = Rotation.from_euler("xyz", [np.pi / 2, 0.0, np.pi / 2]).as_rotvec()
+    pose = torch.from_numpy(pose.reshape(-1, 156))
+
+    def _asymmetry_of_fitted_body(weight):
+        conf = retargeting.load_robot_conf_file("SkeletonTorque")
+        OmegaConf.set_struct(conf, False)
+        conf.optimization_params.shape_iterations = 60
+        conf.optimization_params.torch_device = "cpu"
+        conf.optimization_params.shape_symmetry_weight = weight
+        shape_path = str(tmp_path / f"shape_{weight}" / "out.pkl")
+        retargeting.fit_smpl_shape("SkeletonTorque", conf, model_path, shape_path, logging.getLogger("test"),
+                                   visualize=False)
+        shape = joblib.load(shape_path)[0]
+        joints = _patched_smplh(model_path=model_path, gender="neutral").get_joint_transformations(
+            pose, shape, torch.zeros([1, 3]))[0, :, :3, 3].detach().numpy()
+        joints = joints - joints[0]
+        return np.linalg.norm(joints[left] - joints[right] * np.array([1.0, -1.0, 1.0]), axis=-1).mean()
+
+    free, symmetric = _asymmetry_of_fitted_body(0.0), _asymmetry_of_fitted_body(50.0)
+    assert free > 1e-3
+    assert symmetric < 0.5 * free
+
+    for env_name in ("SkeletonTorque", "SkeletonMuscle"):
+        assert retargeting.load_robot_conf_file(env_name).optimization_params.shape_symmetry_weight > 0.0
+    assert retargeting.load_robot_conf_file("UnitreeG1").optimization_params.shape_symmetry_weight == 0.0
+
+
 def test_extend_motion_runs_end_to_end(tmp_path, monkeypatch):
     """`extend_motion` takes a retargeted (qpos/qvel-only) trajectory, interpolates
     it to the environment frequency and replays it under an ExtendTrajData callback
