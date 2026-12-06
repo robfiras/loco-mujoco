@@ -14,6 +14,16 @@ Every version below is a git tag and a
 - The on-policy training examples log the sum of the relative site position, orientation and velocity errors as
   `Metric for Sweep`; it was three times the position error. The metric is skipped, instead of raising an error,
   when one of the three quantities is not evaluated.
+- SMPL retargeting applies the position offsets between the SMPL-H joints and the mimic sites in the frame in which
+  `fit_smpl_shape` measured them. They were measured in the world frame but applied in the frames of the mimic
+  sites, which displaced the targets of every site that is not aligned with the world frame in the T-pose: all
+  sites of `SkeletonTorque` and `SkeletonMuscle`, and the arm sites of several robots, for example `UnitreeG1`.
+  Delete `shape_optimized.pkl` and the retargeted motions of a robot in the folder for retargeted motions to
+  regenerate them with the corrected targets.
+- The SMPL shape fit of `SkeletonTorque` and `SkeletonMuscle` keeps the SMPL-H body symmetric (new entry
+  `shape_symmetry_weight` of `optimization_params`, 5 for the two models and 0 for all others). Without it the left
+  ankle of the fitted body ended 46 mm behind the right one, which tilted one foot of the retargeted motions.
+  Delete `shape_optimized.pkl` and the retargeted motions of the two models to regenerate them.
 
 ## [1.2.1] - 2026-11-23
 
