@@ -527,11 +527,13 @@ def fit_smpl_shape(
     Fit the SMPL-H shape to a robot.
 
     The robot and the SMPL-H body are put into a T-pose, and the 16 shape coefficients and a global scale are
-    optimized with Adam such that the SMPL-H joints coincide with the corresponding mimic sites of the robot. The
-    result is saved with ``joblib`` as the tuple ``(shape, scale, smpl2robot_pos, smpl2robot_rot_mat, offset_z,
+    optimized with Adam such that the SMPL-H joints coincide with the corresponding mimic sites of the robot. If
+    ``optimization_params.shape_symmetry_weight`` is larger than zero, the mean distance between the matched left
+    joints and the mirrored right joints of the SMPL-H body, weighted with it, is added to the loss. The result is
+    saved with ``joblib`` as the tuple ``(shape, scale, smpl2robot_pos, smpl2robot_rot_mat, offset_z,
     height_scale)``: the shape coefficients, the scale, the position and rotation offsets between the SMPL-H joints
-    and the mimic sites, the change of the height of the feet, and the ratio of the body heights after and before the
-    optimization.
+    and the mimic sites (the position offsets in the frames of the mimic sites), the change of the height of the
+    feet, and the ratio of the body heights after and before the optimization.
 
     Args:
         env_name (str): Name of the environment.
@@ -627,6 +629,13 @@ def fit_smpl_shape(
     new_smpl_rot_mats = np.einsum("bij,bjk->bik",  global_rot_mats.as_matrix(), smpl2robot_rot_mat)
     new_smpl_quats = quat_scalarlast2scalarfirst(sRot.from_matrix(new_smpl_rot_mats).as_quat())
 
+    # pairs of left and right SMPL-H joints among the matched ones, to keep the fitted body symmetric
+    smpl_joint_names = [SMPLH_BONE_ORDER_NAMES[i] for i in smpl2mimic_site_idx]
+    left_joint_names = [n for n in smpl_joint_names if n.startswith("L_") and "R_" + n[2:] in smpl_joint_names]
+    left_joint_idx = [SMPLH_BONE_ORDER_NAMES.index(n) for n in left_joint_names]
+    right_joint_idx = [SMPLH_BONE_ORDER_NAMES.index("R_" + n[2:]) for n in left_joint_names]
+    shape_symmetry_weight = robot_conf.optimization_params.shape_symmetry_weight
+
     pbar = tqdm(range(robot_conf.optimization_params.shape_iterations))
     init_feet_z_pos = None
     init_head_z_pos = None
@@ -662,14 +671,22 @@ def fit_smpl_shape(
 
         pbar.set_description_str(f"{iteration} - Loss: {loss.item() * 1000}")
 
+        if shape_symmetry_weight > 0.0 and len(left_joint_idx) > 0:
+            # distance between the left joints and the right joints mirrored at the sagittal plane (the body
+            # faces +x here, and the root is at x = y = 0)
+            mirrored_right_pos = global_pos[0, right_joint_idx] * global_pos.new_tensor([1.0, -1.0, 1.0])
+            asymmetry = (global_pos[0, left_joint_idx] - mirrored_right_pos).norm(dim=-1).mean()
+            loss = loss + shape_symmetry_weight * asymmetry
+
         optimizer_shape.zero_grad()
         loss.backward(retain_graph=True)
         optimizer_shape.step()
 
-    # save positions offset
+    # save positions offset in the frame of its mimic site, which is the frame it is applied in when a motion is
+    # fitted (the site frames are not aligned with the world frame for every robot)
     smpl_pos = global_pos[0, smpl2mimic_site_idx].detach().numpy()
-    smpl2robot_pos = smpl_pos - target_site_pos.detach().numpy()
-    smpl2robot_pos = np.squeeze(smpl2robot_pos)
+    smpl2robot_pos = np.squeeze(smpl_pos - target_site_pos.detach().numpy())
+    smpl2robot_pos = np.einsum("bji,bj->bi", target_site_mat.as_matrix(), smpl2robot_pos)
 
     # save new z-offset
     offset_z = init_feet_z_pos - final_feet_z_pos
