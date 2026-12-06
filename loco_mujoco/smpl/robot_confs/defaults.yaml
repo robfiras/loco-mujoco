@@ -66,6 +66,7 @@ optimization_params:
   shape_iterations: 1000
   motion_iterations: 25
   shape_lr: 0.05
+  shape_symmetry_weight: 0.0  # weight of the left/right asymmetry of the SMPL-H body in the loss of the shape fit
   disable_joint_limits: False
   joint_limit_solref: null  # [timeconst, dampratio] of the joint limits while retargeting; null keeps the model's
   joint_limit_solimp: null  # five solimp values of the joint limits while retargeting; null keeps the model's

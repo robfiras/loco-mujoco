@@ -85,7 +85,10 @@ $$
 \mathbf{p}^\text{smpl}_j = s\,\bigl(\mathbf{J}_j(\boldsymbol\theta_T, \boldsymbol\beta, \mathbf{0}) - \mathbf{J}_0\bigr) + \mathbf{p}_\text{root},
 $$
 
-for 1,000 iterations at a learning rate of 0.05 by default (`shape_iterations`, `shape_lr`).
+for 1,000 iterations at a learning rate of 0.05 by default (`shape_iterations`, `shape_lr`). With a
+`shape_symmetry_weight` above zero, the mean distance between the matched left joints and the mirrored right
+joints of the SMPL-H body, multiplied by the weight, is added to the objective. The weight is zero by default
+and 5 for the skeleton models, whose fit otherwise ends at an asymmetric body.
 
 Along with the shape and the scale, the stage stores for every site a rigid offset
 $(\mathbf{R}^\text{s2r}_i, \mathbf{t}^\text{s2r}_i)$ from the SMPL joint frame to the site frame, a height
@@ -225,6 +228,7 @@ The most relevant entries of `optimization_params`:
 | Entry | Default | Meaning |
 |---|---|---|
 | `shape_iterations`, `shape_lr` | `1000`, `0.05` | Stage 1 optimization |
+| `shape_symmetry_weight` | `0.0` | Weight of the left/right asymmetry of the SMPL-H body in stage 1 |
 | `motion_iterations` | `25` | Simulation steps per frame in stage 2 |
 | `init_motion_iterations` | `1000` | Simulation steps for the first frame |
 | `skip_frames` | `4` | Subsampling of AMASS motions |

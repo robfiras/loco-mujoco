@@ -6,6 +6,7 @@ robot_pose_modifier:
 
 optimization_params:
   z_offset_feet: 0.02
+  shape_symmetry_weight: 5.0
 
 env_params:
   disable_arms: false
