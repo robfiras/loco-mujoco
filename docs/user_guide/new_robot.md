@@ -373,6 +373,7 @@ env_params:
   | `height_adjustment_geom_names` | Foot geoms whose distance to the floor is measured, to shift the whole clip so the lowest foot point touches the ground. |
   | `disable_joint_limits`, `disable_collisions` | Switch off joint limits or collisions in the retargeting model. |
   | `shape_iterations`, `shape_lr` | Iterations and learning rate of the shape fit. |
+  | `shape_symmetry_weight` | Weight of the left/right asymmetry of the fitted SMPL-H body in the loss of the shape fit. Raise it when one side of the robot is retargeted differently from the other, for example one foot is tilted. |
   | `motion_iterations` | Physics steps per retargeted frame. |
 
 `env_params`
