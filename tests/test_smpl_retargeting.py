@@ -37,10 +37,11 @@ def test_hash_is_deterministic_and_sensitive():
 
 def test_check_optional_imports_raises_when_missing(monkeypatch):
     monkeypatch.setattr(retargeting, "_OPTIONAL_IMPORT_INSTALLED", False)
-    monkeypatch.setattr(retargeting, "_OPTIONAL_IMPORT_EXCEPTION",
-                        ImportError("boom"), raising=False)
-    with pytest.raises(ImportError, match="Optional smpl"):
+    original_error = ImportError("cannot import a parser dependency")
+    monkeypatch.setattr(retargeting, "_OPTIONAL_IMPORT_EXCEPTION", original_error)
+    with pytest.raises(ImportError, match="cannot import a parser dependency") as reported:
         retargeting.check_optional_imports()
+    assert reported.value.__cause__ is original_error
 
 
 def test_check_optional_imports_passes_when_present(monkeypatch):

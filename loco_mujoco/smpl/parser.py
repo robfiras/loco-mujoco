@@ -17,19 +17,11 @@ import pickle
 import numpy as np
 from loco_mujoco.smpl import SMPL_BONE_ORDER_NAMES, SMPLH_BONE_ORDER_NAMES
 
-try:
-    import torch
-    from smplx import SMPL as _SMPL
-    from smplx import SMPLH as _SMPLH
-
-    from smplx.utils import to_np, to_tensor
-    from smplx.lbs import blend_shapes, vertices2joints, batch_rodrigues, batch_rigid_transform, transform_mat
-
-except ImportError:
-    # what can i do here?
-    _SMPL = None
-    _SMPLH = None
-    torch = None
+import torch
+from smplx import SMPL as _SMPL
+from smplx import SMPLH as _SMPLH
+from smplx.utils import to_np, to_tensor
+from smplx.lbs import blend_shapes, vertices2joints, batch_rodrigues, batch_rigid_transform, transform_mat
 
 
 # The two helpers below give the parsers the behaviour they need on the smplx release from PyPI.
