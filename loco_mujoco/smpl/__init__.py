@@ -7,7 +7,10 @@ Contains the names of the SMPL(-H) joints and of predefined AMASS dataset groups
 """
 
 from .const import *
+
+_PARSER_IMPORT_ERROR = None
 try:
     from .parser import SMPL_Parser, SMPLH_Parser
-except:
-    pass
+except Exception as error:
+    # The SMPL constants are available even when the optional parser fails to load.
+    _PARSER_IMPORT_ERROR = error
