@@ -32,17 +32,22 @@ import mujoco
 import numpy as np
 from scipy.spatial.transform import Rotation as sRot
 
+from loco_mujoco.smpl import _PARSER_IMPORT_ERROR
+
 try:
     from tqdm import tqdm
     import torch
     from torch.autograd import Variable
     from smplx.lbs import transform_mat
     import joblib
-    from loco_mujoco.smpl import SMPLH_Parser
-    _OPTIONAL_IMPORT_INSTALLED = True
 except ImportError as e:
-    _OPTIONAL_IMPORT_INSTALLED = False
     _OPTIONAL_IMPORT_EXCEPTION = e
+else:
+    _OPTIONAL_IMPORT_EXCEPTION = _PARSER_IMPORT_ERROR
+
+_OPTIONAL_IMPORT_INSTALLED = _OPTIONAL_IMPORT_EXCEPTION is None
+if _OPTIONAL_IMPORT_INSTALLED:
+    from loco_mujoco.smpl import SMPLH_Parser
 
 import loco_mujoco
 from loco_mujoco.smpl import SMPLH_BONE_ORDER_NAMES
@@ -77,8 +82,11 @@ def check_optional_imports():
 
     """
     if not _OPTIONAL_IMPORT_INSTALLED:
-        raise ImportError(f"[LocoMuJoCo] Optional smpl depencies not installed. "
-                          f"Checkout the README for installation instructions. {_OPTIONAL_IMPORT_EXCEPTION}")
+        raise ImportError(
+            "[LocoMuJoCo] Optional SMPL dependencies could not be loaded. "
+            "See loco_mujoco/smpl/README.MD for installation instructions. "
+            f"{_OPTIONAL_IMPORT_EXCEPTION}"
+        ) from _OPTIONAL_IMPORT_EXCEPTION
 
 
 def get_amass_dataset_path():
