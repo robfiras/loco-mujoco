@@ -11,6 +11,9 @@ Every version below is a git tag and a
 
 ### Fixed
 
+- Single-sample trajectory reads preserve singleton joint, body and site dimensions. `TrajectoryData.get()`
+  and its single-field accessors now return the documented shapes for one joint/body/site instead of
+  scalars or flattened vectors, which could break indexing and broadcast incorrect tracking targets.
 - The on-policy training examples log the sum of the relative site position, orientation and velocity errors as
   `Metric for Sweep`; it was three times the position error. The metric is skipped, instead of raising an error,
   when one of the three quantities is not evaluated.

@@ -876,6 +876,7 @@ class TrajectoryData(SingleData):
 
         Returns:
             SingleData: A new instance of SingleData containing the indexed data.
+                Singleton joint, body and site dimensions are preserved.
 
         """
 
@@ -886,14 +887,14 @@ class TrajectoryData(SingleData):
         ind = start_idx + sub_traj_index
 
         return SingleData(
-            qpos=backend.squeeze(self.qpos[ind].copy()),
-            qvel=backend.squeeze(self.qvel[ind].copy()),
-            xpos=backend.squeeze(self.xpos[ind].copy()) if self.xpos.size > 0 else backend.empty((1, 0)),
-            xquat=backend.squeeze(self.xquat[ind].copy()) if self.xquat.size > 0 else backend.empty((1, 0)),
-            cvel=backend.squeeze(self.cvel[ind].copy()) if self.cvel.size > 0 else backend.empty((1, 0)),
-            subtree_com=backend.squeeze(self.subtree_com[ind].copy()) if self.subtree_com.size > 0 else backend.empty((1, 0)),
-            site_xpos=backend.squeeze(self.site_xpos[ind].copy()) if self.site_xpos.size > 0 else backend.empty((1, 0)),
-            site_xmat=backend.squeeze(self.site_xmat[ind].copy()) if self.site_xmat.size > 0 else backend.empty((1, 0))
+            qpos=backend.array(self.qpos[ind], copy=True),
+            qvel=backend.array(self.qvel[ind], copy=True),
+            xpos=backend.array(self.xpos[ind], copy=True) if self.xpos.size > 0 else backend.empty((1, 0)),
+            xquat=backend.array(self.xquat[ind], copy=True) if self.xquat.size > 0 else backend.empty((1, 0)),
+            cvel=backend.array(self.cvel[ind], copy=True) if self.cvel.size > 0 else backend.empty((1, 0)),
+            subtree_com=backend.array(self.subtree_com[ind], copy=True) if self.subtree_com.size > 0 else backend.empty((1, 0)),
+            site_xpos=backend.array(self.site_xpos[ind], copy=True) if self.site_xpos.size > 0 else backend.empty((1, 0)),
+            site_xmat=backend.array(self.site_xmat[ind], copy=True) if self.site_xmat.size > 0 else backend.empty((1, 0))
         )
 
     @classmethod
@@ -962,7 +963,7 @@ class TrajectoryData(SingleData):
         """
         # Calculate start index
         start_idx = split_points[traj_index] + sub_traj_index
-        return backend.squeeze(attribute[start_idx].copy())
+        return backend.array(attribute[start_idx], copy=True)
 
     def _dynamic_slice_in_dim_single(self, attribute, split_points, traj_index, sub_traj_index, slice_length, backend):
         """
@@ -987,7 +988,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``qpos`` at that sample, squeezed; shape ``(nq,)``.
+            Union[jax.Array, np.ndarray]: Copy of ``qpos`` at that sample; shape ``(nq,)``.
 
         """
         return self._get_single_attribute(self.qpos, self.split_points, traj_index, sub_traj_index, backend)
@@ -1002,7 +1003,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``qvel`` at that sample, squeezed; shape ``(nv,)``.
+            Union[jax.Array, np.ndarray]: Copy of ``qvel`` at that sample; shape ``(nv,)``.
 
         """
         return self._get_single_attribute(self.qvel, self.split_points, traj_index, sub_traj_index, backend)
@@ -1017,7 +1018,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``xpos`` at that sample, squeezed; shape ``(nbody, 3)``.
+            Union[jax.Array, np.ndarray]: Copy of ``xpos`` at that sample; shape ``(nbody, 3)``.
 
         """
         return self._get_single_attribute(self.xpos, self.split_points, traj_index, sub_traj_index, backend)
@@ -1032,7 +1033,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``xquat`` at that sample, squeezed; shape ``(nbody, 4)``.
+            Union[jax.Array, np.ndarray]: Copy of ``xquat`` at that sample; shape ``(nbody, 4)``.
 
         """
         return self._get_single_attribute(self.xquat, self.split_points, traj_index, sub_traj_index, backend)
@@ -1047,7 +1048,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``cvel`` at that sample, squeezed; shape ``(nbody, 6)``.
+            Union[jax.Array, np.ndarray]: Copy of ``cvel`` at that sample; shape ``(nbody, 6)``.
 
         """
         return self._get_single_attribute(self.cvel, self.split_points, traj_index, sub_traj_index, backend)
@@ -1062,7 +1063,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``subtree_com`` at that sample, squeezed; shape ``(nbody, 3)``.
+            Union[jax.Array, np.ndarray]: Copy of ``subtree_com`` at that sample; shape ``(nbody, 3)``.
 
         """
         return self._get_single_attribute(self.subtree_com, self.split_points, traj_index, sub_traj_index, backend)
@@ -1077,7 +1078,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``site_xpos`` at that sample, squeezed; shape ``(nsite, 3)``.
+            Union[jax.Array, np.ndarray]: Copy of ``site_xpos`` at that sample; shape ``(nsite, 3)``.
 
         """
         return self._get_single_attribute(self.site_xpos, self.split_points, traj_index, sub_traj_index, backend)
@@ -1092,7 +1093,7 @@ class TrajectoryData(SingleData):
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            Union[jax.Array, np.ndarray]: Copy of ``site_xmat`` at that sample, squeezed; shape ``(nsite, 9)``.
+            Union[jax.Array, np.ndarray]: Copy of ``site_xmat`` at that sample; shape ``(nsite, 9)``.
 
         """
         return self._get_single_attribute(self.site_xmat, self.split_points, traj_index, sub_traj_index, backend)
