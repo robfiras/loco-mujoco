@@ -60,6 +60,10 @@ The same fields without the leading sample axis and without `split_points` form 
 `traj.data.get(traj_index, step_index)` returns one, and accessors such as `get_qpos(traj_index, step_index)`
 and `get_qpos_slice(traj_index, step_index, length)` return a single field.
 
+Reading one sample preserves the joint, body and site axes, even when their length is one. For example,
+one joint gives `qpos.shape == (1,)`, and one site gives `site_xpos.shape == (1, 3)` and
+`site_xmat.shape == (1, 9)`. The single-sample field accessors preserve the same shapes.
+
 ### TrajectoryInfo and TrajectoryModel
 
 {class}`~loco_mujoco.core.trajectory.dataclasses.TrajectoryInfo` describes what the columns of the data mean:

@@ -695,6 +695,67 @@ def test_trajectory_data_get(
     np.testing.assert_allclose(data.site_xmat, expected_site_xmat, atol=_TRAJ_ATOL, rtol=_TRAJ_RTOL)
 
 
+@pytest.mark.parametrize("storage_backend, backend", [
+    ("numpy", "numpy"), ("numpy", "jax"), ("jax", "numpy"), ("jax", "jax"), ("jax", "jit")
+])
+@pytest.mark.parametrize("joint_count, site_count, single_body", [
+    (1, 1, False), (1, 2, False), (2, 1, False), (2, 2, True), (2, 2, False)
+])
+def test_trajectory_sample_shapes(storage_backend, backend, joint_count, site_count, single_body):
+    backend_type = np if backend == "numpy" else jnp
+    storage_type = np if storage_backend == "numpy" else jnp
+    joints = '<joint name="hinge" axis="0 1 0"/>'
+    if joint_count == 2:
+        joints += '<joint name="hinge2" axis="1 0 0"/>'
+    sites = ''.join(f'<site name="site{index}" pos="{0.1 * index} 0 1"/>'
+                    for index in range(site_count))
+    model = MjModel.from_xml_string(
+        f'<mujoco><worldbody><body pos="0 0 1">{joints}'
+        f'<geom type="capsule" size="0.05" fromto="0 0 0 0 0 1"/>'
+        f'{sites}</body></worldbody></mujoco>')
+    data = MjData(model)
+    field_names = ("qpos", "qvel", "xpos", "xquat", "cvel", "subtree_com", "site_xpos", "site_xmat")
+    body_fields = ("xpos", "xquat", "cvel", "subtree_com")
+    samples = {name: [] for name in field_names}
+    for sample_index in range(4):
+        data.qpos[:] = 0.1 * (sample_index + 1) * np.arange(1, model.nq + 1)
+        data.qvel[:] = 0.2 * np.arange(1, model.nv + 1)
+        mujoco.mj_forward(model, data)
+        for name in field_names:
+            value = getattr(data, name)
+            if single_body and name in body_fields:
+                value = value[1:2]
+            samples[name].append(value.copy())
+    arrays = {name: storage_type.array(np.stack(values)) for name, values in samples.items()}
+    trajectory = TrajectoryData(**arrays, split_points=storage_type.array([0, 2, 4]))
+
+    def read_sample(traj_index, step_index):
+        return trajectory.get(traj_index, step_index, backend_type)
+
+    if backend == "jit":
+        read_sample = jax.jit(read_sample)
+    sample = read_sample(1, 1)
+    for name in field_names:
+        expected = np.asarray(arrays[name][3])
+        actual = getattr(sample, name)
+        assert isinstance(actual, np.ndarray if backend == "numpy" else jax.Array)
+        assert actual.shape == expected.shape
+        np.testing.assert_allclose(actual, expected, atol=_TRAJ_ATOL, rtol=_TRAJ_RTOL)
+        getter = getattr(trajectory, f"get_{name}")
+        if backend == "jit":
+            getter = jax.jit(lambda traj_index, step_index, get_field=getter:
+                             get_field(traj_index, step_index, backend_type))
+            field = getter(1, 1)
+        else:
+            field = getter(1, 1, backend_type)
+        assert isinstance(field, np.ndarray if backend == "numpy" else jax.Array)
+        assert field.shape == expected.shape
+        np.testing.assert_allclose(field, expected, atol=_TRAJ_ATOL, rtol=_TRAJ_RTOL)
+        if backend == "numpy" and storage_backend == "numpy":
+            assert not np.shares_memory(actual, arrays[name])
+            assert not np.shares_memory(field, arrays[name])
+
+
 @pytest.mark.parametrize("backend", ["jax", "numpy"])
 @pytest.mark.parametrize(
     "traj_index, sub_traj_start_index, slice_length", [(0, 0, 2), (1, 0, 1000)]
