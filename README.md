@@ -32,7 +32,7 @@ custom reward functions, making it suitable for pure reinforcement learning as w
 
 ### Key Advantages
 ✅ Supports **MuJoCo** (single environment) and **MJX/MJWarp** (parallel environments) \
-✅ Includes **12 humanoid and 4 quadruped environments**, featuring 3 **biomechanical human models** \
+✅ Includes **13 humanoid and 4 quadruped environments**, featuring 3 **biomechanical human models** \
 ✅ Clean single-file JAX algorithms for quick benchmarking (**SuperMimic**, **PPO**, **GAIL**, **AMP**, **DeepMimic**)\
 ✅ Combined training and environment into one JIT‑compiled function for lightning‑fast training 🚀 \
 ✅ **Motion capture datasets** (AMASS, LAFAN1, native LocoMuJoCo) retargeted for each humanoid \
@@ -113,7 +113,7 @@ these steps, and the [tutorials folder](./examples/tutorials) and the
 
 ## Environments
 
-LocoMuJoCo includes nine humanoid robots, three (musculo-)skeletal human models and four quadrupeds. The
+LocoMuJoCo includes ten humanoid robots, three (musculo-)skeletal human models and four quadrupeds. The
 [environment gallery](https://loco-mujoco.readthedocs.io/en/latest/environments/index.html) lists them with their
 observation and action spaces.
 

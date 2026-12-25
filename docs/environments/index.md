@@ -3,7 +3,7 @@
 
 # Environments
 
-LocoMuJoCo provides 16 embodiments: 9 humanoid robots, 3 (musculo-)skeletal human models and 4 quadrupeds. Every embodiment is an environment class that is registered under its class name and created through a [task factory](../user_guide/task_factories.md). All of them share the same interface and the same pluggable observations, rewards, control functions, terrains and domain randomization.
+LocoMuJoCo provides 17 embodiments: 10 humanoid robots, 3 (musculo-)skeletal human models and 4 quadrupeds. Every embodiment is an environment class that is registered under its class name and created through a [task factory](../user_guide/task_factories.md). All of them share the same interface and the same pluggable observations, rewards, control functions, terrains and domain randomization.
 
 Each embodiment has a variant for GPU simulation, registered under the same name with the prefix `Mjx` (for example `MjxUnitreeG1`). It runs on MJX or MuJoCo Warp, see [backends](../user_guide/backends.md).
 
@@ -28,6 +28,7 @@ DoF is the number of joint degrees of freedom without the six of the floating ba
 | [Booster T1](booster_t1.md) | `BoosterT1` | Humanoid | 23 | 23 | yes | Default, LAFAN1, AMASS |
 | [ToddlerBot](toddlerbot.md) | `ToddlerBot` | Humanoid | 56 | 30 | yes | Default, LAFAN1, AMASS |
 | [Fourier GR-1 T2](fourier_gr1t2.md) | `FourierGR1T2` | Humanoid | 32 | 32 | yes | Default, LAFAN1, AMASS |
+| [PNDbotics Adam Lite](adam_lite.md) | `AdamLite` | Humanoid | 25 | 25 | yes | Default, LAFAN1, AMASS |
 | [Skeleton (torque)](skeleton_torque.md) | `SkeletonTorque` | Human model | 27 | 27 | yes | Default, LAFAN1, AMASS |
 | [Skeleton (muscle)](skeleton_muscle.md) | `SkeletonMuscle` | Human model | 27 | 106 | yes | Default, LAFAN1, AMASS |
 | [MyoSkeleton](myoskeleton.md) | `MyoSkeleton` | Human model | 151 | 151 | yes | Default, LAFAN1, AMASS |
@@ -151,6 +152,16 @@ Humanoid by Fourier Intelligence
 32 DoF · 32 actions
 :::
 
+:::{grid-item-card} PNDbotics Adam Lite
+:class-card: lmj-env-card
+:link: adam_lite
+:link-type: doc
+
+Full-size humanoid by PNDbotics
++++
+25 DoF · 25 actions
+:::
+
 ::::
 
 ## Human models
@@ -272,6 +283,7 @@ Apollo <apollo>
 Booster T1 <booster_t1>
 ToddlerBot <toddlerbot>
 Fourier GR-1 T2 <fourier_gr1t2>
+PNDbotics Adam Lite <adam_lite>
 ```
 
 ```{toctree}

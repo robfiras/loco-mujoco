@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-LocoMuJoCo is an imitation learning benchmark for whole-body locomotion control, supporting 9 humanoid robots, 3 (musculo-)skeletal human models and 4 quadrupeds with motion capture datasets (a native dataset, LAFAN1, AMASS). It supports both CPU simulation (MuJoCo) and GPU-accelerated parallel simulation (MJX/MjWarp via JAX).
+LocoMuJoCo is an imitation learning benchmark for whole-body locomotion control, supporting 10 humanoid robots, 3 (musculo-)skeletal human models and 4 quadrupeds with motion capture datasets (a native dataset, LAFAN1, AMASS). It supports both CPU simulation (MuJoCo) and GPU-accelerated parallel simulation (MJX/MjWarp via JAX).
 
 ## Commands
 
