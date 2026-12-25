@@ -227,7 +227,7 @@ class TrajectoryHandler(StatefulObject):
 
         - removes the joints, bodies and sites that are present in the trajectory but not in the model,
         - adds dummy joints, bodies and sites for elements that are present in the model but not in the trajectory
-          (zero positions and velocities, identity rotations), and
+          (zero positions and velocities, identity rotations, also for free joints), and
         - reorders the joints, bodies and sites to the order of the model.
 
         Bodies and sites are only processed if the trajectory info contains body and site names, respectively.
@@ -323,7 +323,12 @@ class TrajectoryHandler(StatefulObject):
             j_type = model.jnt_type[j_id]
             if j_name not in traj_info.joint_names:
                 traj_info = traj_info.add_joint(j_name, j_type)
-                traj_data = traj_data.add_joint()
+                if j_type == mujoco.mjtJoint.mjJNT_FREE:
+                    # position (3) and identity quaternion (w, x, y, z); 6 velocities
+                    traj_data = traj_data.add_joint(backend.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]),
+                                                    backend.zeros(6))
+                else:
+                    traj_data = traj_data.add_joint()
 
         if traj_info.body_names is not None:
             for b_name in body_names:

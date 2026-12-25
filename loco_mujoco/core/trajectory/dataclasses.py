@@ -1246,17 +1246,22 @@ class TrajectoryData(SingleData):
         Adds a new joint with a default value to the trajectory data.
 
         Args:
-            qpos_value (float): Default position value for the trajectory of the new joint.
-            qvel_value (float): Default velocity value for the trajectory of the new joint.
+            qpos_value (Union[float, Array]): Default position value for the trajectory of the new joint. An array
+                adds one column per element (e.g., 7 for a free joint).
+            qvel_value (Union[float, Array]): Default velocity value for the trajectory of the new joint. An array
+                adds one column per element (e.g., 6 for a free joint).
             backend (ModuleType): Backend to use, either ``numpy`` or ``jax.numpy``.
 
         Returns:
-            TrajectoryData: A new instance of TrajectoryData with one column appended to ``qpos`` and ``qvel``.
+            TrajectoryData: A new instance of TrajectoryData with the columns appended to ``qpos`` and ``qvel``.
 
         """
+        qpos_value, qvel_value = backend.atleast_1d(qpos_value), backend.atleast_1d(qvel_value)
         return self.replace(
-            qpos=backend.concatenate([self.qpos, backend.full((self.qpos.shape[0], 1), qpos_value)], axis=1),
-            qvel=backend.concatenate([self.qvel, backend.full((self.qvel.shape[0], 1), qvel_value)], axis=1)
+            qpos=backend.concatenate([self.qpos, backend.full((self.qpos.shape[0], qpos_value.size), qpos_value)],
+                                     axis=1),
+            qvel=backend.concatenate([self.qvel, backend.full((self.qvel.shape[0], qvel_value.size), qvel_value)],
+                                     axis=1)
         )
 
     def add_body(self, xpos_value=0.0, cvel_value=0.0, subtree_com_value=0.0, backend: ModuleType = jnp):
