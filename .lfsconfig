@@ -1,0 +1,5 @@
+# The images and videos of the README and the documentation are stored with Git LFS. They are not needed to
+# install or use LocoMuJoCo, so a clone leaves pointer files in their place instead of downloading them.
+# To download them, run: git lfs pull --exclude=""
+[lfs]
+	fetchexclude = *

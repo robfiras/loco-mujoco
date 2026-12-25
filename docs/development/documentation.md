@@ -85,7 +85,9 @@ Available kinds are `note`, `tip`, `important`, `warning` and `seealso`.
 `````
 
 **Images** that are shared with the README live in `imgs/` at the repository root and are referenced with a
-relative path, for example `../../imgs/terrains.gif`.
+relative path, for example `../../imgs/terrains.gif`. Images and videos are stored with Git LFS, and a clone does not
+download them. Run `git lfs pull --exclude=""` before you build the documentation, otherwise they are missing in
+the pages.
 
 **Headings** use sentence case. Each page has exactly one top-level heading.
 

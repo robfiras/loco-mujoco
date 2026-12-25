@@ -11,6 +11,10 @@ Every version below is a git tag and a
 
 ### Fixed
 
+- `git clone` failed with "This repository exceeded its LFS budget" when the monthly Git LFS quota of the repository
+  was used up. A clone no longer downloads the images and videos of the README and the documentation (about
+  120 MB); `git lfs pull --exclude=""` fetches them
+  ([#71](https://github.com/robfiras/loco-mujoco/issues/71)).
 - The on-policy training examples log the sum of the relative site position, orientation and velocity errors as
   `Metric for Sweep`; it was three times the position error. The metric is skipped, instead of raising an error,
   when one of the three quantities is not evaluated.

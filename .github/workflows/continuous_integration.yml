@@ -84,8 +84,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-      with:
-        lfs: true
+    - name: Download the images of the documentation
+      run: git lfs pull --exclude=""   # .lfsconfig excludes them by default
     - name: Set up Python 3.11
       uses: actions/setup-python@v5
       with:
