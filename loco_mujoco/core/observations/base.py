@@ -1219,7 +1219,12 @@ class ProjectedGravityVector(Observation):
 class Force(Observation):
     """
     Observation Type holding the collision forces/torques [3D force + 3D torque]
-    between two geoms.
+    between two geoms, summed over all their contacts.
+
+    The values are given in the contact frame of MuJoCo: the first force component is the normal force, which is
+    positive if the geoms push each other apart, and the other two are the friction forces along the two tangents.
+    The torques have the same order. For a foot on a horizontal floor, the first component is therefore the vertical
+    ground reaction force. The order of the two geoms does not matter.
 
     The forces are only computed in the CPU (MuJoCo) backend; in the MJX backend the observation is zero.
 
@@ -1271,7 +1276,7 @@ class Force(Observation):
             Union[np.ndarray, jax.Array]: The flattened forces and torques, 6 entries per observation.
 
         """
-        ind = data_ind_cont.Force
+        ind = data_ind_cont.Force.reshape(-1, 2)   # the ids of all pairs are stored one after the other
         if backend == np:
             return backend.ravel(cls.mj_collision_force(model, data, ind))
         elif backend == jnp:
@@ -1287,25 +1292,24 @@ class Force(Observation):
         Args:
             model (MjModel): The Mujoco model.
             data (MjData): The Mujoco data structure.
-            ind (np.ndarray): Pairs of geom ids, shape ``(n_pairs, 2)``. A contact is only matched if its geoms are
-                in the same order as in the pair.
+            ind (np.ndarray): Pairs of geom ids, shape ``(n_pairs, 2)``. The order within a pair does not matter.
 
         Returns:
             np.ndarray: Contact force and torque in the contact frame (``mujoco.mj_contactForce``) for every pair,
-            shape ``(n_pairs, 6)``; zero for pairs that are not in contact.
+            summed over the contacts of the pair, shape ``(n_pairs, 6)``; zero for pairs that are not in contact.
 
         """
 
         c_array = np.zeros((len(ind), 6), dtype=np.float64)
+        contact_force = np.zeros(6, dtype=np.float64)
         for i, geom_ids in enumerate(ind):
 
             for con_i in range(0, data.ncon):
                 con = data.contact[con_i]
-                con_geom_ids = (con.geom1, con.geom2)
 
-                if np.array_equal(geom_ids, con_geom_ids):
-                    mujoco.mj_contactForce(model, data,
-                                           con_i, c_array[i])
+                if {con.geom1, con.geom2} == set(geom_ids):
+                    mujoco.mj_contactForce(model, data, con_i, contact_force)
+                    c_array[i] += contact_force
 
         return c_array
 

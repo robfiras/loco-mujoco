@@ -14,6 +14,11 @@ Every version below is a git tag and a
 - The on-policy training examples log the sum of the relative site position, orientation and velocity errors as
   `Metric for Sweep`; it was three times the position error. The metric is skipped, instead of raising an error,
   when one of the three quantities is not evaluated.
+- The `Force` observation was always zero, and it had 12 instead of 6 values per pair of geoms, which shifted the
+  values of all observations of the types `RelativeSiteQuantaties`, `LastAction` and `ModelInfo` in the same
+  observation space (on all backends). On the CPU backend, it now holds the force between the two geoms, summed over
+  all their contacts and independent of the order of the geoms. The documentation describes the axes
+  ([#56](https://github.com/robfiras/loco-mujoco/issues/56)).
 
 ## [1.2.1] - 2026-11-23
 
