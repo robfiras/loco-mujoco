@@ -2,10 +2,12 @@
 chosen by an algorithm, and the ``th_params`` of earlier versions."""
 import jax
 import jax.numpy as jnp
+import mujoco
 import numpy as np
 import pytest
 
-from loco_mujoco.core.trajectory import (Trajectory, TrajectoryHandler, RandomStartTrajectoryHandler,
+from loco_mujoco.core.trajectory import (Trajectory, TrajectoryData, TrajectoryHandler, TrajectoryInfo,
+                                         TrajectoryModel, RandomStartTrajectoryHandler,
                                          RandomTrajFixedStepTrajectoryHandler, FixedStartTrajectoryHandler)
 
 from conftest import _synthetic_traj_from_env
@@ -133,3 +135,25 @@ def test_old_th_params_errors_and_the_fixed_start_conf_alias():
     env.reset()
     ts = env._additional_carry.traj_state
     assert (int(ts.traj_no), int(ts.subtraj_step_no)) == (2, 3)
+
+
+@pytest.mark.parametrize("backend", [np, jnp])
+def test_filter_and_extend_adds_a_missing_free_joint(backend):
+    model = mujoco.MjModel.from_xml_string(
+        """<mujoco><worldbody>
+        <body name="arm"><joint name="hinge" type="hinge"/><geom size=".1"/></body>
+        <body name="ball"><freejoint name="free"/><geom size=".1"/></body>
+        </worldbody></mujoco>""")
+    info = TrajectoryInfo(["hinge"], model=TrajectoryModel(njnt=1, jnt_type=np.array([int(mujoco.mjtJoint.mjJNT_HINGE)])),
+                          frequency=50.0)
+    data = TrajectoryData(qpos=backend.linspace(0.0, 1.0, 8)[:, None], qvel=backend.ones((8, 1)),
+                          split_points=backend.array([0, 8]))
+
+    new_data, _ = TrajectoryHandler.filter_and_extend(data, info, model, backend=backend)
+    assert new_data.qpos.shape == (8, model.nq) and new_data.qvel.shape == (8, model.nv)
+    np.testing.assert_allclose(new_data.qpos[:, 1:], np.tile([0, 0, 0, 1, 0, 0, 0], (8, 1)))
+    np.testing.assert_allclose(new_data.qvel[:, 1:], 0.0)
+
+    # interpolating to another control frequency fails on a zero quaternion
+    traj = TrajectoryHandler.process(Trajectory(info=info, data=data), model, control_dt=0.01, backend=backend)
+    np.testing.assert_allclose(traj.data.qpos[:, 4:], np.tile([1, 0, 0, 0], (traj.data.qpos.shape[0], 1)))
