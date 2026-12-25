@@ -14,6 +14,12 @@ Every version below is a git tag and a
 - The on-policy training examples log the sum of the relative site position, orientation and velocity errors as
   `Metric for Sweep`; it was three times the position error. The metric is skipped, instead of raising an error,
   when one of the three quantities is not evaluated.
+- `PDControl` uses the gains of the robot if `p_gain` and `d_gain` are not given, and `UnitreeG1`, `UnitreeH1`,
+  `UnitreeA1` and `UnitreeGo2` define gains. The `position_control` settings of the tracking examples contained the
+  19 gains of the Unitree H1 and could not be used with their environment, the Unitree G1 with 23 actuators
+  ([#81](https://github.com/robfiras/loco-mujoco/issues/81)).
+- `UnitreeH1v2` assigned its default PD gains by the order of the actuators in the model. With another
+  `actuation_spec`, the gains belonged to the wrong joints or the first step failed.
 
 ## [1.2.1] - 2026-11-23
 

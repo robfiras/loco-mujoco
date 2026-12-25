@@ -2,7 +2,7 @@
 Environment of the Unitree G1 humanoid robot (CPU/MuJoCo version).
 """
 
-from typing import Tuple, List, Union
+from typing import Dict, Tuple, List, Union
 import mujoco
 from mujoco import MjSpec
 import numpy as np
@@ -446,3 +446,37 @@ class UnitreeG1(BaseRobotHumanoid):
 
         """
         return (0.5, 1.0)
+
+    @property
+    def p_gains(self) -> Dict[str, float]:
+        """
+        Returns the proportional gains of ``PDControl``, used if ``control_params`` does not contain any.
+
+        The values are those of the Unitree G1 in Unitree RL Lab.
+
+        Returns:
+            Dict[str, float]: The proportional gain of each actuator, keyed by actuator name.
+
+        """
+        gains = {"hip_pitch": 100.0, "hip_roll": 100.0, "hip_yaw": 100.0, "knee": 150.0, "ankle_pitch": 40.0,
+                "ankle_roll": 40.0, "shoulder_pitch": 40.0, "shoulder_roll": 40.0, "shoulder_yaw": 40.0,
+                "elbow": 40.0, "wrist_roll": 40.0}
+        return {"waist_yaw": 200.0,
+                **{f"{side}_{joint}": gain for side in ("left", "right") for joint, gain in gains.items()}}
+
+    @property
+    def d_gains(self) -> Dict[str, float]:
+        """
+        Returns the derivative gains of ``PDControl``, used if ``control_params`` does not contain any.
+
+        The values are those of the Unitree G1 in Unitree RL Lab.
+
+        Returns:
+            Dict[str, float]: The derivative gain of each actuator, keyed by actuator name.
+
+        """
+        gains = {"hip_pitch": 2.0, "hip_roll": 2.0, "hip_yaw": 2.0, "knee": 4.0, "ankle_pitch": 2.0,
+                "ankle_roll": 2.0, "shoulder_pitch": 1.0, "shoulder_roll": 1.0, "shoulder_yaw": 1.0,
+                "elbow": 1.0, "wrist_roll": 1.0}
+        return {"waist_yaw": 5.0,
+                **{f"{side}_{joint}": gain for side in ("left", "right") for joint, gain in gains.items()}}

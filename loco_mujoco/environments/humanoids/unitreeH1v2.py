@@ -252,9 +252,7 @@ class UnitreeH1v2(BaseRobotHumanoid):
         # uses PD control by default
         if "control_type" not in kwargs.keys():
             kwargs["control_type"] = "PDControl"
-            kwargs["control_params"] = dict(p_gain=[self.p_gains[act.name] for act in spec.actuators],
-                                            d_gain=[self.d_gains[act.name] for act in spec.actuators],
-                                            scale_action_to_jnt_limits=False)
+            kwargs["control_params"] = dict(scale_action_to_jnt_limits=False)
 
         super().__init__(spec=spec, actuation_spec=actuation_spec, observation_spec=observation_spec, **kwargs)
 

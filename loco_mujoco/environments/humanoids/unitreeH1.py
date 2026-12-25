@@ -2,7 +2,7 @@
 Environment of the Unitree H1 humanoid robot (CPU/MuJoCo version).
 """
 
-from typing import List, Union, Tuple
+from typing import Dict, List, Union, Tuple
 import mujoco
 from mujoco import MjSpec
 
@@ -423,3 +423,45 @@ class UnitreeH1(BaseRobotHumanoid):
 
         """
         return (0.6, 1.5)
+
+    @property
+    def p_gains(self) -> Dict[str, float]:
+        """
+        Returns the proportional gains of ``PDControl``, used if ``control_params`` does not contain any.
+
+        Returns:
+            Dict[str, float]: The proportional gain of each actuator, keyed by actuator name.
+
+        """
+        return {
+            "back_bkz_actuator": 300.0,
+            "l_arm_shy_actuator": 100.0, "l_arm_shx_actuator": 100.0, "l_arm_shz_actuator": 100.0,
+            "left_elbow_actuator": 100.0,
+            "r_arm_shy_actuator": 100.0, "r_arm_shx_actuator": 100.0, "r_arm_shz_actuator": 100.0,
+            "right_elbow_actuator": 100.0,
+            "hip_flexion_r_actuator": 200.0, "hip_adduction_r_actuator": 200.0, "hip_rotation_r_actuator": 200.0,
+            "knee_angle_r_actuator": 300.0, "ankle_angle_r_actuator": 40.0,
+            "hip_flexion_l_actuator": 200.0, "hip_adduction_l_actuator": 200.0, "hip_rotation_l_actuator": 200.0,
+            "knee_angle_l_actuator": 300.0, "ankle_angle_l_actuator": 40.0,
+        }
+
+    @property
+    def d_gains(self) -> Dict[str, float]:
+        """
+        Returns the derivative gains of ``PDControl``, used if ``control_params`` does not contain any.
+
+        Returns:
+            Dict[str, float]: The derivative gain of each actuator, keyed by actuator name.
+
+        """
+        return {
+            "back_bkz_actuator": 6.0,
+            "l_arm_shy_actuator": 2.0, "l_arm_shx_actuator": 2.0, "l_arm_shz_actuator": 2.0,
+            "left_elbow_actuator": 2.0,
+            "r_arm_shy_actuator": 2.0, "r_arm_shx_actuator": 2.0, "r_arm_shz_actuator": 2.0,
+            "right_elbow_actuator": 2.0,
+            "hip_flexion_r_actuator": 5.0, "hip_adduction_r_actuator": 5.0, "hip_rotation_r_actuator": 5.0,
+            "knee_angle_r_actuator": 6.0, "ankle_angle_r_actuator": 2.0,
+            "hip_flexion_l_actuator": 5.0, "hip_adduction_l_actuator": 5.0, "hip_rotation_l_actuator": 5.0,
+            "knee_angle_l_actuator": 6.0, "ankle_angle_l_actuator": 2.0,
+        }

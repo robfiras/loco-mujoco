@@ -335,6 +335,32 @@ class UnitreeA1(BaseRobotQuadruped):
         return ["RL_foot", "RR_foot", "FL_foot", "FR_foot"]
 
     @info_property
+    def p_gains(self) -> float:
+        """
+        Returns the proportional gain of ``PDControl``, used if ``control_params`` does not contain any.
+
+        The value is that of the A1 in legged_gym.
+
+        Returns:
+            float: The proportional gain, one value shared by all actuators.
+
+        """
+        return 20.0
+
+    @info_property
+    def d_gains(self) -> float:
+        """
+        Returns the derivative gain of ``PDControl``, used if ``control_params`` does not contain any.
+
+        The value is that of the A1 in legged_gym.
+
+        Returns:
+            float: The derivative gain, one value shared by all actuators.
+
+        """
+        return 0.5
+
+    @info_property
     def init_qpos(self) -> np.ndarray:
         """
         Returns the joint positions of the default initial state, a standing pose.
