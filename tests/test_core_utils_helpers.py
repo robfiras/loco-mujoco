@@ -6,6 +6,7 @@
   utilities (Welford standardization + window reset/mean).
 
 """
+import jax
 import mujoco
 import numpy as np
 import jax.numpy as jnp
@@ -173,3 +174,17 @@ def test_running_standardization_non_scalar_shape():
     state = rs.update_state(jnp.ones((5, 3)), state)
     assert int(state.count) == 6
     assert state.mean.shape == (1, 3) and bool(jnp.isfinite(state.mean).all())
+
+
+@pytest.mark.parametrize("shape", [(), (3,)])
+def test_running_standardization_batches_match_numpy(shape):
+    x = np.random.default_rng(0).normal(2.0, 3.0, (30, *shape))
+    rs = RunningStandardization(shape=shape)
+    update = jax.jit(rs.update_state)
+    state = rs.reset()
+    for batch in np.split(x, [10, 11]):
+        state = update(jnp.array(batch), state)
+
+    np.testing.assert_allclose(state.mean[0], x.mean(0), rtol=1e-5)
+    # std holds the initial one plus the sum of squared deviations
+    np.testing.assert_allclose((state.std[0] - 1) / (state.count - 1), x.var(0), rtol=1e-5)
