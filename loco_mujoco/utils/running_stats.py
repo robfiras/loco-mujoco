@@ -91,13 +91,14 @@ class RunningStandardization:
 
         """
 
-        value = jnp.atleast_2d(value)
+        value = jnp.reshape(jnp.asarray(value), (-1, *self._shape))
         batch_size = len(value)
 
         new_c = state.count + batch_size
-        alpha = max(batch_size / state.count, self._alpha)
+        # the count of one set by reset() is not a data sample
+        alpha = jnp.maximum(batch_size / (state.count - 1 + batch_size), self._alpha)
         new_m = (1 - alpha) * state.mean + alpha * value.mean(0)
-        new_s = state.std + (value.mean(0) - state.mean) * (value.mean(0) - new_m)
+        new_s = state.std + ((value - state.mean) * (value - new_m)).sum(0)
         state = state.replace(mean=new_m, std=new_s, count=new_c)
 
         return state
