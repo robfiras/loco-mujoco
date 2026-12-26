@@ -9,6 +9,7 @@ Two clusters were left uncovered by the existing observation tests:
    Adding them to a custom observation spec and stepping the env drives their
    ``_init_from_mj`` / ``get_obs_and_update_state`` in both backends.
 """
+import mujoco
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -126,3 +127,48 @@ def test_extra_observation_types(backend):
         assert jnp.all(jnp.isfinite(state.observation))
         state = env.mjx_step(state, jnp.zeros(env.info.action_space.shape[0]))
         assert jnp.all(jnp.isfinite(state.observation))
+
+
+@pytest.mark.parametrize("geoms", [("floor", "foot"), ("foot", "floor")])
+def test_force_is_sum_over_all_contacts(geoms):
+    """A box at rest on the floor has four contacts, whose normal forces add up to its weight."""
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco>
+          <worldbody>
+            <geom name="floor" type="plane" size="5 5 .1"/>
+            <body pos="0 0 .1"><freejoint/><geom name="foot" type="box" size=".1 .05 .1" mass="10"/></body>
+          </worldbody>
+        </mujoco>""")
+    data = mujoco.MjData(model)
+    mujoco.mj_step(model, data, nstep=2000)
+    assert data.ncon == 4
+
+    ind = np.array([[model.geom(name).id for name in geoms]])
+    force = ObservationType.Force.mj_collision_force(model, data, ind)
+
+    np.testing.assert_allclose(force, [[10 * 9.81, 0, 0, 0, 0, 0]], atol=1e-3)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "jax"])
+def test_force_in_observation(backend):
+    """The entries of ``Force`` are the forces of its geoms, and the entries behind it are not shifted."""
+    env = ExtraObsDummyEnv(enable_mjx=True, goal_type="NoGoal", reward_type="NoReward", **DEFAULTS)
+    key = jax.random.PRNGKey(0)
+    action = np.full(env.info.action_space.shape, 0.01)
+
+    if backend == "numpy":
+        env.reset(key)
+        for _ in range(40):   # the feet touch the floor
+            obs, *_ = env.step(action)
+        data = env._data
+        ind = np.array([[env._model.geom("right_foot").id, env._model.geom("floor").id]])
+        force = ObservationType.Force.mj_collision_force(env._model, data, ind)[0]
+        assert force[0] > 0
+    else:
+        obs = env.mjx_step(env.mjx_reset(key), jnp.array(action)).observation
+        force = np.zeros(6)   # not computed in MJX
+
+    entries = {name: obs[env.obs_container[name].obs_ind] for name in ["grf_obs", "last_action_obs", "model_info_obs"]}
+    np.testing.assert_allclose(entries["grf_obs"], force, rtol=1e-6)
+    np.testing.assert_allclose(entries["last_action_obs"], action, rtol=1e-6)
+    np.testing.assert_allclose(entries["model_info_obs"], env._model.body_mass, rtol=1e-6)
