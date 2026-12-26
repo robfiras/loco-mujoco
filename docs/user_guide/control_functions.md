@@ -46,8 +46,8 @@ $$
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `p_gain` | required | Proportional gain $k_p$. A scalar, or an array with one entry per action. |
-| `d_gain` | required | Derivative gain $k_d$. A scalar, or an array with one entry per action. |
+| `p_gain` | gains of the robot | Proportional gain $k_p$. A scalar, or an array with one entry per action. |
+| `d_gain` | gains of the robot | Derivative gain $k_d$. A scalar, or an array with one entry per action. |
 | `nominal_joint_positions` | `None` | Nominal positions $q_\text{nom}$ of the actuated joints. `None` uses the default pose of the model (`qpos0`). |
 | `scale_action_to_jnt_limits` | `True` | How the action is mapped to the target position, see below |
 
@@ -86,9 +86,24 @@ a nominal pose.
 | `DefaultControl` | UnitreeH1, UnitreeG1, Talos, ToddlerBot, FourierGR1T2, SkeletonTorque, SkeletonMuscle, MyoSkeleton, UnitreeA1, UnitreeGo2 |
 | `PDControl` with the gains of the robot | UnitreeH1v2, Apollo, Atlas, BoosterT1, BDSpot, AnymalC |
 
-Passing `control_type` replaces the default of the robot. If you pass `control_type="PDControl"`, you also
-have to pass the gains in `control_params`. To get torque control on a robot that defaults to PD control,
-pass `control_type="DefaultControl"`.
+Passing `control_type` replaces the default of the robot. To get torque control on a robot that defaults to PD
+control, pass `control_type="DefaultControl"`.
+
+If you pass `control_type="PDControl"` without gains in `control_params`, the controller takes them from the
+attributes `p_gains` and `d_gains` of the environment. These are a scalar, a list with one value per action, or a
+dictionary from actuator names to values. The environments that define them are:
+
+| Robot | Source of the gains |
+|---|---|
+| UnitreeH1v2, Apollo, Atlas, BoosterT1 | Default controller of the robot |
+| UnitreeH1 | Earlier versions of the DeepMimic example |
+| UnitreeG1 | [Unitree RL Lab](https://github.com/unitreerobotics/unitree_rl_lab) |
+| UnitreeGo2 | [Unitree RL Gym](https://github.com/unitreerobotics/unitree_rl_gym) |
+| UnitreeA1 | [legged_gym](https://github.com/leggedrobotics/legged_gym) |
+
+For all other robots, `p_gain` and `d_gain` have to be passed. A training configuration of another library can be a
+source for them, if its model has the same joint order, armature and joint damping; otherwise map the values by joint
+name and check that the robot holds its nominal pose.
 
 ## Action space and timing
 

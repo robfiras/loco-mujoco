@@ -136,15 +136,13 @@ control_config:
   position_control:
     control_type: PDControl
     control_params:
-      p_gain: [...]
-      d_gain: [...]
   torque_control:
     control_type: DefaultControl
     control_params:
 ```
 
-Changing `torque_control` to `position_control` in the two references switches the controller. The gains listed
-under `position_control` are specific to one robot; adapt them when you change `env_name`.
+Changing `torque_control` to `position_control` in the two references switches the controller. Without `p_gain` and
+`d_gain` in `control_params`, the controller uses the [gains of the robot](../user_guide/control_functions.md#defaults-of-the-robots).
 
 ### Derived values
 

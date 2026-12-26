@@ -37,8 +37,8 @@ class PDControl(ControlFunction):
 
     def __init__(self,
                  env: Any,
-                 p_gain: Union[float, np.ndarray],
-                 d_gain: Union[float, np.ndarray],
+                 p_gain: Union[float, np.ndarray] = None,
+                 d_gain: Union[float, np.ndarray] = None,
                  nominal_joint_positions: np.ndarray = None,
                  scale_action_to_jnt_limits: bool = True,
                  **kwargs: Any):
@@ -47,14 +47,19 @@ class PDControl(ControlFunction):
 
         Args:
             env (Any): The environment instance containing model and specifications.
-            p_gain (Union[float, np.ndarray]): Proportional gain for the PD controller.
-            d_gain (Union[float, np.ndarray]): Derivative gain for the PD controller.
+            p_gain (Union[float, np.ndarray], optional): Proportional gain for the PD controller, a scalar or one
+                value per action. If not provided, the attribute ``p_gains`` of the environment is used.
+            d_gain (Union[float, np.ndarray], optional): Derivative gain for the PD controller, a scalar or one
+                value per action. If not provided, the attribute ``d_gains`` of the environment is used.
             nominal_joint_positions (np.ndarray, optional): Default joint positions. If not provided, uses qpos0.
             scale_action_to_jnt_limits (bool): If true, the actions are scaled to the joint limits.
             **kwargs (Any): Additional keyword arguments for the parent class.
+
+        Raises:
+            ValueError: If a gain is not provided and the environment does not define it.
         """
-        self._init_p_gain = np.array(p_gain)
-        self._init_d_gain = np.array(d_gain)
+        self._init_p_gain = np.array(self._get_gains_of_env(env, "p_gains") if p_gain is None else p_gain)
+        self._init_d_gain = np.array(self._get_gains_of_env(env, "d_gains") if d_gain is None else d_gain)
         self._ctrl_ranges = []
         self._jnt_ranges = []
         self._jnt_names = []
@@ -96,6 +101,29 @@ class PDControl(ControlFunction):
         high = np.ones_like(self.norm_act_mean)
 
         super(PDControl, self).__init__(env, low, high, **kwargs)
+
+    @staticmethod
+    def _get_gains_of_env(env: Any, name: str) -> Union[float, List[float]]:
+        """
+        Get the gains that an environment defines for its robot.
+
+        Args:
+            env (Any): The environment instance.
+            name (str): Name of the attribute, ``"p_gains"`` or ``"d_gains"``.
+
+        Returns:
+            Union[float, List[float]]: The gains. Gains that are keyed by actuator name are sorted by action.
+
+        Raises:
+            ValueError: If the environment does not have the attribute.
+        """
+        gains = getattr(env, name, None)
+        if gains is None:
+            raise ValueError(f"{type(env).__name__} does not define `{name}` for PDControl. "
+                             f"Pass `p_gain` and `d_gain` in `control_params`.")
+        if isinstance(gains, dict):
+            gains = [gains[env._model.actuator(i).name] for i in env._action_indices]
+        return gains
 
     def init_state(self,
                    env: Any,
