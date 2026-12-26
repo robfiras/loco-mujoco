@@ -26,6 +26,8 @@ from .toddlerbot import ToddlerBot
 from .toddlerbot_mjx import MjxToddlerBot
 from .fourier_gr1t2 import FourierGR1T2
 from .fourier_gr1t2_mjx import MjxFourierGR1T2
+from .adam_lite import AdamLite
+from .adam_lite_mjx import MjxAdamLite
 from .skeletons import (SkeletonTorque, MjxSkeletonTorque, HumanoidTorque, SkeletonMuscle, MjxSkeletonMuscle,
                         HumanoidMuscle)
 
@@ -49,6 +51,8 @@ ToddlerBot.register()
 MjxToddlerBot.register()
 FourierGR1T2.register()
 MjxFourierGR1T2.register()
+AdamLite.register()
+MjxAdamLite.register()
 SkeletonTorque.register()
 MjxSkeletonTorque.register()
 SkeletonMuscle.register()

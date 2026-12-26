@@ -143,6 +143,13 @@ EMBODIMENTS = OrderedDict([
         tagline="Humanoid by Fourier Intelligence",
         description="The GR-1 T2 is a humanoid robot of the GR series by Fourier Intelligence. The model is "
                     "based on the MuJoCo resources published by Fourier Intelligence.")),
+    ("AdamLite", dict(
+        title="PNDbotics Adam Lite", page="adam_lite", images=[],
+        tagline="Full-size humanoid by PNDbotics",
+        description="Adam Lite is a full-size humanoid robot by PNDbotics. The model comes from MuJoCo Menagerie and "
+                    "was originally provided by PNDbotics. Armature and damping of the arm joints are taken from the "
+                    "description that PNDbotics publishes for the Adam SP, because the original model has none.",
+        hosted=False)),
     ("SkeletonTorque", dict(
         title="Skeleton (torque)", page="skeleton_torque",
         images=["skeleton_torque_1.gif", "skeleton_torque_2.gif"],
@@ -389,7 +396,7 @@ def actuator_kind(model, index: int) -> str:
 
 
 def actuator_target(model, index: int) -> str:
-    trntype, trnid = model.actuator_trntype[index], model.actuator_trnid[index][0]
+    trntype, trnid = mujoco.mjtTrn(int(model.actuator_trntype[index])), model.actuator_trnid[index][0]
     obj = {mujoco.mjtTrn.mjTRN_JOINT: mujoco.mjtObj.mjOBJ_JOINT,
            mujoco.mjtTrn.mjTRN_JOINTINPARENT: mujoco.mjtObj.mjOBJ_JOINT,
            mujoco.mjtTrn.mjTRN_TENDON: mujoco.mjtObj.mjOBJ_TENDON,
@@ -597,8 +604,11 @@ def render_page(e: Embodiment) -> str:
 
     out += ["## Quick start", ""]
     if e.datasets:
+        source = ("which is downloaded on first use" if m.get("hosted", True) else
+                  "which is retargeted on your machine on first use, because the clips of this robot are not in the "
+                  "dataset repository yet. This needs the [AMASS and SMPL setup](../getting_started/amass.md)")
         out += [f"The registered name of this environment is `{e.name}`. The snippet loads the walking clip of "
-                "the default dataset, which is downloaded on first use. LAFAN1 and AMASS clips are loaded the "
+                f"the default dataset, {source}. LAFAN1 and AMASS clips are loaded the "
                 "same way, see [datasets](../user_guide/datasets.md).", ""]
     else:
         out += [f"The registered name of this environment is `{e.name}`. There is no motion capture data for "

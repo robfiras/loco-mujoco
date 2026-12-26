@@ -9,8 +9,14 @@ Every version below is a git tag and a
 
 ## [Unreleased]
 
+### Added
+
+- New embodiment: PNDbotics Adam Lite (`AdamLite`, `MjxAdamLite`), a humanoid with 25 actuated joints. Its clips
+  are not in the dataset repository yet and are retargeted on first use.
+
 ### Fixed
 
+- `docs/_scripts/generate_environments.py` left the column "Acts on" of the action tables empty with MuJoCo 4.2.
 - The on-policy training examples log the sum of the relative site position, orientation and velocity errors as
   `Metric for Sweep`; it was three times the position error. The metric is skipped, instead of raising an error,
   when one of the three quantities is not evaluated.

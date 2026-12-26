@@ -105,11 +105,11 @@ The same environment runs on MuJoCo (CPU), on MJX and on MuJoCo Warp (GPU, thous
 environments).
 :::
 
-:::{grid-item-card} 16 embodiments
+:::{grid-item-card} 17 embodiments
 :link: environments/index
 :link-type: doc
 
-Nine humanoid robots, three (musculo-)skeletal human models and four quadrupeds.
+Ten humanoid robots, three (musculo-)skeletal human models and four quadrupeds.
 :::
 
 :::{grid-item-card} Motion capture data for every humanoid

@@ -161,7 +161,7 @@ Browse the available clips, set up AMASS or bring your own trajectories.
 :link: ../environments/index
 :link-type: doc
 
-Sixteen humanoids, human models and quadrupeds with their observation and action spaces.
+Seventeen humanoids, human models and quadrupeds with their observation and action spaces.
 :::
 
 :::{grid-item-card} Go to the real robot

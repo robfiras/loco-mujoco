@@ -1,6 +1,6 @@
 # Datasets
 
-LocoMuJoCo provides motion capture data for all twelve humanoid embodiments from three sources. The motions
+LocoMuJoCo provides motion capture data for its humanoid embodiments from three sources. The motions
 are retargeted to each embodiment, so the same clip name gives the same movement on every robot.
 
 ```python
@@ -39,6 +39,10 @@ Motion data is available for the nine humanoid robots `Apollo`, `Atlas`, `Booste
 `SkeletonTorque`, `SkeletonMuscle` and `MyoSkeleton`. The `Mjx...` variant of an environment uses the same
 data. There is no motion data for the quadrupeds yet; create them with the
 [`RLFactory`](task_factories.md).
+
+The clips of `AdamLite` are not hosted yet. LocoMuJoCo
+[retargets them from another robot](retargeting.md) on first use, which needs the
+[AMASS and SMPL setup](../getting_started/amass.md).
 
 ### Default dataset
 
