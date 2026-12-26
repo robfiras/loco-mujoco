@@ -7,11 +7,7 @@ Adam Lite is a full-size humanoid robot by PNDbotics. The model comes from MuJoC
 
 ## Quick start
 
-The registered name of this environment is `AdamLite`. The snippet loads the walking clip of the default dataset, which is downloaded on first use. LAFAN1 and AMASS clips are loaded the same way, see [datasets](../user_guide/datasets.md).
-
-```{note}
-The clips of this robot are not in the dataset repository yet. They are retargeted on your machine on first use, which needs the [AMASS and SMPL setup](../getting_started/amass.md).
-```
+The registered name of this environment is `AdamLite`. The snippet loads the walking clip of the default dataset, which is retargeted on your machine on first use, because the clips of this robot are not in the dataset repository yet. This needs the [AMASS and SMPL setup](../getting_started/amass.md). LAFAN1 and AMASS clips are loaded the same way, see [datasets](../user_guide/datasets.md).
 
 `````{tab-set}
 ````{tab-item} MuJoCo (CPU)

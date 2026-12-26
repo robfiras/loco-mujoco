@@ -604,13 +604,12 @@ def render_page(e: Embodiment) -> str:
 
     out += ["## Quick start", ""]
     if e.datasets:
+        source = ("which is downloaded on first use" if m.get("hosted", True) else
+                  "which is retargeted on your machine on first use, because the clips of this robot are not in the "
+                  "dataset repository yet. This needs the [AMASS and SMPL setup](../getting_started/amass.md)")
         out += [f"The registered name of this environment is `{e.name}`. The snippet loads the walking clip of "
-                "the default dataset, which is downloaded on first use. LAFAN1 and AMASS clips are loaded the "
+                f"the default dataset, {source}. LAFAN1 and AMASS clips are loaded the "
                 "same way, see [datasets](../user_guide/datasets.md).", ""]
-        if not m.get("hosted", True):
-            out += ["```{note}", "The clips of this robot are not in the dataset repository yet. They are "
-                    "retargeted on your machine on first use, which needs the "
-                    "[AMASS and SMPL setup](../getting_started/amass.md).", "```", ""]
     else:
         out += [f"The registered name of this environment is `{e.name}`. There is no motion capture data for "
                 "it, so it is created with "
