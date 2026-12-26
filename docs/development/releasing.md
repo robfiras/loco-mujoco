@@ -119,7 +119,8 @@ repository, which is why the installation guide offers an editable install next 
 
 [Read the Docs](https://loco-mujoco.readthedocs.io) builds the documentation from `docs/` according to
 `.readthedocs.yaml`: Python 3.11, the package itself and `docs/requirements.txt`. The build fetches the
-Git LFS files of the repository, because some images are stored with LFS.
+Git LFS files of the repository, because some images are stored with LFS. `.lfsconfig` excludes these files from
+a normal clone, so the build passes `--exclude=""`.
 
 The links in the README, in `CONTRIBUTING.md` and in the release notes point to the `latest` version.
 Which branches and tags are built is configured in the Read the Docs project settings, not in the

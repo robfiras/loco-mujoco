@@ -18,7 +18,7 @@ build:
       - git config filter.lfs.smudge  "`pwd`/git-lfs smudge -- %f"
       - git config filter.lfs.clean "`pwd`/git-lfs clean -- %f"
       - ./git-lfs install
-      - ./git-lfs fetch
+      - ./git-lfs fetch --exclude=""   # .lfsconfig excludes all files by default
       - ./git-lfs checkout
     # You can also specify other tool versions:
     # nodejs: "19"

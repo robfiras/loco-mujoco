@@ -43,7 +43,8 @@ pip install -e .
 
 The repository also contains the examples, tutorials, training configs and tests. Use this if you want to
 run the training examples, change LocoMuJoCo itself, or set up [AMASS and SMPL](amass.md), which needs an
-editable installation.
+editable installation. A clone does not download the images and videos of the documentation (about 120 MB, stored
+with Git LFS); run `git lfs pull --exclude=""` if you need them.
 :::
 
 ::::
