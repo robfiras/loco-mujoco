@@ -26,7 +26,7 @@ from filelock import FileLock
 
 MODELS_REPOSITORY = "robfiras/loco-mujoco-models"
 # Commit of the models repository this version of LocoMuJoCo was tested with.
-MODELS_REVISION = "1aeea8b21cb160ff9f24d9ee8198661c9591f245"
+MODELS_REVISION = "80c1c2be63317fc68b6e4c46204b2bfdb956ee0a"
 MODELS_URL = f"https://github.com/{MODELS_REPOSITORY}/archive/{MODELS_REVISION}.tar.gz"
 MODELS_PATH_VARIABLE = "LOCOMUJOCO_ROBOT_MODELS_PATH"
 
